@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>WinExe</OutputType></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/ScopeSignal.cs" Link="ScopeSignal.cs" />
     <InternalsVisibleTo Include="PlotSharp.Tests" />
     <ProjectReference Include="../../src/PlotSharp.Avalonia/PlotSharp.Avalonia.csproj" />
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />

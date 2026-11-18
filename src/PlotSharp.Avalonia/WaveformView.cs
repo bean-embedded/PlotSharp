@@ -8,17 +8,29 @@ using PlotSharp.Core;
 
 namespace PlotSharp.Avalonia;
 
-/// <summary>单通道等间隔波形控件。Source 可在 XAML 中绑定；视口操作在 UI 线程执行，采集线程只写数据源。</summary>
+/// <summary>共享时间轴的等间隔波形控件。Source 可在 XAML 中绑定；视口操作在 UI 线程执行，采集线程只写数据源。</summary>
 public sealed class WaveformView : Control
 {
     public static readonly StyledProperty<IWaveformSource?> SourceProperty =
         AvaloniaProperty.Register<WaveformView, IWaveformSource?>(nameof(Source));
     public IWaveformSource? Source { get => GetValue(SourceProperty); set => SetValue(SourceProperty, value); }
 
-    private static readonly IBrush BackgroundBrush = Brush.Parse("#10191F"), TraceBrush = Brush.Parse("#FFCF63");
+    public static readonly StyledProperty<bool> ShowGridProperty =
+        AvaloniaProperty.Register<WaveformView, bool>(nameof(ShowGrid), true);
+    public bool ShowGrid { get => GetValue(ShowGridProperty); set => SetValue(ShowGridProperty, value); }
+    static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty);
+
+    private static readonly IBrush BackgroundBrush = Brush.Parse("#10191F");
+    private static readonly IBrush[] Palette = [Brush.Parse("#FFCF63"), Brush.Parse("#60DACE"), Brush.Parse("#DF95E8"), Brush.Parse("#7BA9FF")];
+    public static IBrush ChannelBrush(int channel)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(channel);
+        return Palette[channel % Palette.Length];
+    }
     private static readonly Pen Grid = new(Brush.Parse("#25343D")), Axis = new(Brush.Parse("#42555E")),
         Trigger = new(Brush.Parse("#72C9B4"), 1, DashStyle.Dash);
-    private readonly List<TracePoint> _points = new(4096);
+    private List<TracePoint>[] _traces = [];
+    private List<TracePoint>?[] _visible = [];
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private int _count = 8192;
     private long? _left;
@@ -26,7 +38,8 @@ public sealed class WaveformView : Control
     private double? _dragX;
     private long _dragStart;
     private double _yMin = -1, _yMax = 2;
-    private Pen _tracePen = new(TraceBrush);
+    private Pen[] _pens = [];
+    private double _penScale;
     public SampleWindow VisibleWindow { get; private set; }
 
     public WaveformView()
@@ -47,7 +60,16 @@ public sealed class WaveformView : Control
     {
         base.OnPropertyChanged(change);
         if (change.Property == SourceProperty)
-        { _renderedEnd = -1; VisibleWindow = default; _left = null; InvalidateVisual(); }
+        {
+            int channels = Source is WaveformGroup g ? g.ChannelCount : Source is null ? 0 : 1;
+            // 从实时数据切换成同通道数的快照时，保留用户的显示开关与输出缓冲。
+            if (_traces.Length != channels)
+            {
+                _traces = Enumerable.Range(0, channels).Select(_ => new List<TracePoint>(4096)).ToArray();
+                _visible = [.. _traces];
+            }
+            _renderedEnd = -1; VisibleWindow = default; _left = null; InvalidateVisual();
+        }
     }
 
     /// <summary>按样本数设置横向视口。start 为 null 时跟随尾部；给定序号只是定位历史，并不会冻结数据。</summary>
@@ -55,6 +77,27 @@ public sealed class WaveformView : Control
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(samples);
         _left = start; _count = samples; InvalidateVisual();
+    }
+
+    /// <summary>只控制显示，不停采该路，也不改变触发源；成组数据会直接跳过隐藏通道的选点。</summary>
+    public void SetChannelVisible(int channel, bool visible)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(channel);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(channel, _visible.Length);
+        _visible[channel] = visible ? _traces[channel] : null;
+        InvalidateVisual();
+    }
+
+    public bool IsChannelVisible(int channel) => _visible[channel] is not null;
+
+    /// <summary>在同一个采样序号上读取所有通道。非有限值表示该路缺口，其他通道读数仍然有效。</summary>
+    public bool TryReadFrameAt(double localX, Span<float> values, out long index)
+    {
+        index = IndexAt(localX);
+        if (VisibleWindow.Count == 0 || Source is not { } s) return false;
+        if (s is WaveformGroup group) return group.TryReadFrame(index, values);
+        if (values.IsEmpty) throw new ArgumentException("One value is required.", nameof(values));
+        return s.TryRead(index, out values[0]);
     }
 
     public void SetVerticalRange(double min, double max)
@@ -67,12 +110,12 @@ public sealed class WaveformView : Control
     /// <summary>把控件内的横坐标还原为最近的原始样本，不对全览折线插值。数据被覆盖或遇到缺口时返回 false。</summary>
     public bool TryReadAt(double localX, out long index, out float value)
     {
-        var window = VisibleWindow;
-        index = window.Start + (long)Math.Round(Fraction(localX) * Math.Max(0, window.Count - 1));
+        index = IndexAt(localX);
         value = default;
-        return window.Count > 0 && Source is { } s && s.TryRead(index, out value) && float.IsFinite(value);
+        return VisibleWindow.Count > 0 && Source is { } s && s.TryRead(index, out value) && float.IsFinite(value);
     }
 
+    private long IndexAt(double x) => VisibleWindow.Start + (long)Math.Round(Fraction(x) * Math.Max(0, VisibleWindow.Count - 1));
     private double Fraction(double x) => Math.Clamp(x / Math.Max(1, Bounds.Width), 0, 1);
 
     public override void Render(DrawingContext context)
@@ -81,12 +124,15 @@ public sealed class WaveformView : Control
         var size = Bounds.Size;
         context.DrawRectangle(BackgroundBrush, null, new Rect(size));
         if (size.Width < 1 || size.Height < 1) return;
-        for (int i = 1; i < 10; i++)
-        { var x = size.Width * i / 10; context.DrawLine(Grid, new(x, 0), new(x, size.Height)); }
-        for (int i = 1; i < 6; i++)
-        { var y = size.Height * i / 6; context.DrawLine(Grid, new(0, y), new(size.Width, y)); }
-        double Y(double value) => (_yMax - value) / (_yMax - _yMin) * size.Height;
-        if (_yMin < 0 && _yMax > 0) context.DrawLine(Axis, new(0, Y(0)), new(size.Width, Y(0)));
+        if (ShowGrid)
+        {
+            for (int i = 1; i < 10; i++)
+            { var x = size.Width * i / 10; context.DrawLine(Grid, new(x, 0), new(x, size.Height)); }
+            for (int i = 1; i < 6; i++)
+            { var y = size.Height * i / 6; context.DrawLine(Grid, new(0, y), new(size.Width, y)); }
+            double Y(double value) => (_yMax - value) / (_yMax - _yMin) * size.Height;
+            if (_yMin < 0 && _yMax > 0) context.DrawLine(Axis, new(0, Y(0)), new(size.Width, Y(0)));
+        }
         if (Source is not { } source) return;
         // Bounds 使用逻辑像素，选点需要物理像素列数。200% 缩放时，100 个逻辑像素对应 200 列。
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
@@ -94,27 +140,42 @@ public sealed class WaveformView : Control
         // 先记录尾序号再查询：若两步之间发生写入，下次检查至多多画一帧。
         // 若在查询之后才记序号，就可能把刚写入但尚未画出的数据误认为已经显示。
         _renderedEnd = source.Available.End;
-        var w = VisibleWindow = source.Project(_left, _count, width, _points);
+        var w = VisibleWindow = source is WaveformGroup group
+            ? group.ProjectChannels(_left, _count, width, _visible)
+            : source.Project(_left, _count, width, _traces[0]);
         if (w.Count == 0) return;
         double X(long i) => (i - w.Start) * size.Width / Math.Max(1, w.Count - 1);
-        if (source is FrozenWaveform { TriggerIndex: long edge } && edge >= w.Start && edge < w.End)
+        long? trigger = source switch { FrozenWaveform f => f.TriggerIndex, FrozenWaveformGroup g => g.TriggerIndex, _ => null };
+        if (trigger is long edge && edge >= w.Start && edge < w.End)
             context.DrawLine(Trigger, new(X(edge), 0), new(X(edge), size.Height));
-        if (_tracePen.Thickness != 1 / scale) _tracePen = new Pen(TraceBrush, 1 / scale);
+        if (scale != _penScale)
+        {
+            _penScale = scale;
+            _pens = Array.ConvertAll(Palette, brush => new Pen(brush, 1 / scale));
+        }
+        for (int c = 0; c < _visible.Length; c++)
+            if (_visible[c] is { } points && points.Count != 0)
+                DrawChannel(context, points, _pens[c % _pens.Length], w, width, size);
+    }
+
+    private void DrawChannel(DrawingContext context, List<TracePoint> points, Pen pen, SampleWindow w, int width, Size size)
+    {
         var geometry = new StreamGeometry();
         using (var path = geometry.Open())
         {
-            for (int i = 0; i < _points.Count; i++)
+            for (int i = 0; i < points.Count; i++)
             {
-                var p = _points[i]; var xy = new Point(X(p.Index), Y(p.Value));
+                var p = points[i]; var xy = new Point((p.Index - w.Start) * size.Width / Math.Max(1, w.Count - 1),
+                    (_yMax - p.Value) / (_yMax - _yMin) * size.Height);
                 if (p.StartsSegment) path.BeginFigure(xy, false); else path.LineTo(xy);
-                bool end = i + 1 == _points.Count || _points[i + 1].StartsSegment;
+                bool end = i + 1 == points.Count || points[i + 1].StartsSegment;
                 if (end) path.EndFigure(false);
                 // 放大到能分辨样本时画点；只有一个点的孤立段也要画点，否则它没有线段可见。
                 if (w.Count <= width / 7 || (p.StartsSegment && end))
-                    context.DrawEllipse(TraceBrush, null, xy, 2, 2);
+                    context.DrawEllipse(pen.Brush, null, xy, 2, 2);
             }
         }
-        context.DrawGeometry(null, _tracePen, geometry);
+        context.DrawGeometry(null, pen, geometry);
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
