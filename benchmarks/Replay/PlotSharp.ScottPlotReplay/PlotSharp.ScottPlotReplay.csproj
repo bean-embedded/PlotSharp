@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../ReplayCase.cs" />
+    <Compile Include="../../../samples/Shared/ScopeSignal.cs" />
+    <ProjectReference Include="../../../src/PlotSharp.Avalonia/PlotSharp.Avalonia.csproj" />
+    <PackageReference Include="Avalonia.Headless" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="ScottPlot" Version="5.1.59" />
+  </ItemGroup>
+</Project>

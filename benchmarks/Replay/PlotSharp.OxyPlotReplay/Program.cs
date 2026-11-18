@@ -1,0 +1,30 @@
+using System.Diagnostics;
+using OxyPlot;
+using OxyPlot.Axes;
+using OxyPlot.Series;
+using OxyPlot.SkiaSharp;
+using PlotSharp.Replay;
+using SkiaSharp;
+using static PlotSharp.Replay.ReplayCase;
+
+if (args.Length != 1) throw new ArgumentException("Usage: <output-directory>");
+var replay = new ReplayCase();
+var setup = Stopwatch.GetTimestamp();
+var model = new PlotModel { Padding = new OxyThickness(0), PlotMargins = new OxyThickness(0),
+    PlotAreaBorderThickness = new OxyThickness(0), Background = OxyColor.Parse(Background) };
+var x = new LinearAxis { Position = AxisPosition.Bottom, IsAxisVisible = false, Minimum = 0, Maximum = Window-1 };
+model.Axes.Add(x); model.Axes.Add(new LinearAxis { Position = AxisPosition.Left, IsAxisVisible = false, Minimum = -1, Maximum = 2 });
+for (int c = 0; c < 4; c++)
+{
+    var series = new LineSeries { StrokeThickness = 1, Color = OxyColor.Parse(Colors[c]),
+        EdgeRenderingMode = EdgeRenderingMode.PreferGeometricAccuracy, MarkerType = MarkerType.None, Decimator = Decimator.Decimate, MinimumSegmentLength = 0 };
+    for (int i = 0; i < Frames; i++) series.Points.Add(new DataPoint(i,replay.At(c,i)));
+    model.Series.Add(series);
+}
+using var surface = SKSurface.Create(new SKImageInfo(Width,Height));
+using var context = new SkiaRenderContext { SkCanvas = surface.Canvas, DpiScale = 1 };
+IPlotModel plot = model; plot.Update(true);
+replay.Run("oxyplot", args[0], setup, left => {
+    x.Zoom(left, left+Window-1); plot.Update(false); surface.Canvas.Clear(SKColor.Parse(Background));
+    plot.Render(context, new OxyRect(0,0,Width,Height)); surface.Canvas.Flush();
+}, path => { using var image = surface.Snapshot(); using var data = image.Encode(SKEncodedImageFormat.Png,100); using var file = File.Create(path); data.SaveTo(file); });
