@@ -23,6 +23,7 @@ internal static class SimulatedAcquisition
 
     private static async Task Produce(WaveformBuffer target, CancellationToken ct)
     {
+        // 每 20 ms 提交 400 个样本，模拟 20 kSa/s 的设备。用绝对序号生成信号，批次边界不打断相位。
         var chunk = new float[400]; long index = 0;
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
         try

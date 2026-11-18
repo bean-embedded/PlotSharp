@@ -8,7 +8,7 @@ using PlotSharp.Core;
 
 namespace PlotSharp.Avalonia;
 
-/// <summary>A single uniformly sampled trace. Source can be bound in XAML. View methods are UI-thread only.</summary>
+/// <summary>单通道等间隔波形控件。Source 可在 XAML 中绑定；视口操作在 UI 线程执行，采集线程只写数据源。</summary>
 public sealed class WaveformView : Control
 {
     public static readonly StyledProperty<IWaveformSource?> SourceProperty =
@@ -32,6 +32,7 @@ public sealed class WaveformView : Control
     public WaveformView()
     {
         ClipToBounds = true;
+        // 定时检查有没有新样本，而不是每次 Append 都投递 UI 事件。一帧可显示多批数据。
         _refresh.Tick += (_, _) =>
         {
             if (Source is { } s && s.Available.End != _renderedEnd) InvalidateVisual();
@@ -49,6 +50,7 @@ public sealed class WaveformView : Control
         { _renderedEnd = -1; VisibleWindow = default; _left = null; InvalidateVisual(); }
     }
 
+    /// <summary>按样本数设置横向视口。start 为 null 时跟随尾部；给定序号只是定位历史，并不会冻结数据。</summary>
     public void SetWindow(long? start, int samples)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(samples);
@@ -62,6 +64,7 @@ public sealed class WaveformView : Control
         _yMin = min; _yMax = max; InvalidateVisual();
     }
 
+    /// <summary>把控件内的横坐标还原为最近的原始样本，不对全览折线插值。数据被覆盖或遇到缺口时返回 false。</summary>
     public bool TryReadAt(double localX, out long index, out float value)
     {
         var window = VisibleWindow;
@@ -85,9 +88,11 @@ public sealed class WaveformView : Control
         double Y(double value) => (_yMax - value) / (_yMax - _yMin) * size.Height;
         if (_yMin < 0 && _yMax > 0) context.DrawLine(Axis, new(0, Y(0)), new(size.Width, Y(0)));
         if (Source is not { } source) return;
+        // Bounds 使用逻辑像素，选点需要物理像素列数。200% 缩放时，100 个逻辑像素对应 200 列。
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         var width = Math.Max(1, (int)Math.Ceiling(size.Width * scale));
-        // Read generation before projection: a concurrent append can cause an extra redraw, never a missed one.
+        // 先记录尾序号再查询：若两步之间发生写入，下次检查至多多画一帧。
+        // 若在查询之后才记序号，就可能把刚写入但尚未画出的数据误认为已经显示。
         _renderedEnd = source.Available.End;
         var w = VisibleWindow = source.Project(_left, _count, width, _points);
         if (w.Count == 0) return;
@@ -104,6 +109,7 @@ public sealed class WaveformView : Control
                 if (p.StartsSegment) path.BeginFigure(xy, false); else path.LineTo(xy);
                 bool end = i + 1 == _points.Count || _points[i + 1].StartsSegment;
                 if (end) path.EndFigure(false);
+                // 放大到能分辨样本时画点；只有一个点的孤立段也要画点，否则它没有线段可见。
                 if (w.Count <= width / 7 || (p.StartsSegment && end))
                     context.DrawEllipse(TraceBrush, null, xy, 2, 2);
             }
@@ -117,6 +123,7 @@ public sealed class WaveformView : Control
         var w = VisibleWindow;
         if (w.Count == 0 || Source is not { } s || e.Delta.Y == 0) return;
         int count = (int)Math.Clamp(Math.Round(w.Count * Math.Pow(0.65, e.Delta.Y)), 1, Math.Max(1, s.Available.Count));
+        // 鼠标距左端的比例为 f。新左端平移 f × (旧点数 − 新点数)，让光标尽量留在同一个样本上。
         SetWindow(w.Start + (long)Math.Round(Fraction(e.GetPosition(this).X) * (w.Count - count)), count);
         e.Handled = true;
     }

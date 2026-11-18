@@ -36,6 +36,7 @@ internal sealed class ScopeWindow : Window
         _view.PointerExited += (_, _) => _cursor.Text = "";
         _poll.Tick += (_, _) =>
         {
+            // 触发判断在写样本时完成。UI 只等完整快照再切换数据源，采集线程无需暂停。
             if (_armed && _live.Capture is { } capture)
             {
                 _armed = false; _view.Source = capture; Overview(); _detail.IsEnabled = true;
@@ -78,6 +79,7 @@ internal sealed class ScopeWindow : Window
     }
     private void Arm()
     {
+        // 窗口共 8192 点 = 边沿前 4096 点 + 触发点 + 边沿后 4095 点，不能两侧都取 4096。
         Live(); _live.ArmSingle(new(1, WindowSize / 2, WindowSize / 2 - 1));
         _armed = true; _status.Text = "等待上升沿 · 1.00 V";
     }
