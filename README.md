@@ -6,7 +6,7 @@
 
 ## 运行和验收
 
-需要 .NET 8 或兼容 SDK 及 .NET 8 运行时。首个验收平台是 Windows。
+所有项目均面向 `net11.0`。从源码运行需要 .NET 11 SDK（最低 `11.0.100`，不使用预览版）；在仓库根目录执行 `dotnet --version` 可确认选中的是 `11.0.xxx`。首个验收平台是 Windows。
 
 ```sh
 dotnet run --project samples/PlotSharp.Demo -c Release

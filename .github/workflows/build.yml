@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 11.0.x
       - run: dotnet restore PlotSharp.sln
       - run: dotnet build PlotSharp.sln -c Release --no-restore -warnaserror
       - run: dotnet test tests/PlotSharp.Tests -c Release --no-build
