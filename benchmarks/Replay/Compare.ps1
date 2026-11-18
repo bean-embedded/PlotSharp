@@ -1,0 +1,32 @@
+# 在同一台机器上串行运行，轮换引擎的启动顺序；输出 PNG、逐帧耗时、输入哈希和五次 P95 的中位数。
+[CmdletBinding()]
+param([ValidateRange(1,50)][int]$Rounds=5, [string]$OutputDirectory, [switch]$NoBuild)
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+if (!$OutputDirectory) { $OutputDirectory=Join-Path $root ('artifacts/replay/'+(Get-Date -Format 'yyyyMMdd-HHmmss')) }
+$OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
+$engines=@('plotsharp','scottplot','oxyplot'); $results=@(); $hash=$null
+Push-Location $root
+try {
+    if (!$NoBuild) { dotnet build PlotSharp.sln -c Release; if ($LASTEXITCODE) { throw 'Build failed' } }
+    for ($r=0;$r -lt $Rounds;$r++) {
+        $dir=Join-Path $OutputDirectory ('run-'+($r+1))
+        for ($i=0;$i -lt $engines.Count;$i++) {
+            $name=$engines[($r+$i)%3]
+            if ($name -eq 'oxyplot') { dotnet run --project benchmarks/Replay/PlotSharp.OxyPlotReplay -c Release --no-build -- $dir }
+            else { dotnet run --project benchmarks/Replay/PlotSharp.ScottPlotReplay -c Release --no-build -- $name $dir }
+            if ($LASTEXITCODE) { throw "$name failed; inspect its PNG and JSON in $dir" }
+            $row=Get-Content -Raw (Join-Path $dir "$name.json") | ConvertFrom-Json
+            if ($null -eq $hash) { $hash=$row.inputSha256 }
+            if ($row.inputSha256 -ne $hash -or !$row.spikeVisible -or !$row.gapPreserved) { throw 'Input/quality mismatch' }
+            $results += $row
+        }
+    }
+    ConvertTo-Json -InputObject $results -Depth 5 | Set-Content -Encoding utf8 (Join-Path $OutputDirectory 'results.json')
+    foreach ($name in $engines) {
+        $ordered=@($results | Where-Object name -eq $name | Sort-Object p95Ms)
+        $lo=[int][Math]::Floor(($ordered.Count-1)/2); $hi=[int][Math]::Ceiling(($ordered.Count-1)/2)
+        '{0,-10} median run P95 = {1:F3} ms' -f $name,(($ordered[$lo].p95Ms+$ordered[$hi].p95Ms)/2)
+    }
+    Write-Output "Full results: $OutputDirectory"
+} finally { Pop-Location }

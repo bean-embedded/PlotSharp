@@ -53,13 +53,25 @@ internal sealed class SampleStore(int capacity, long origin = 0)
 
     public SampleWindow Project(long? start, int count, int width, List<TracePoint> output)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        var window = ResolveWindow(start, count);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentNullException.ThrowIfNull(output);
+        ProjectWindow(window, width, output);
+        return window;
+    }
+
+    public SampleWindow ResolveWindow(long? start, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        int length = Math.Min(count, Available.Count);
+        return new(Math.Clamp(start ?? End - length, Available.Start, End - length), length);
+    }
+
+    // 成组查询只确定一次窗口。调用方保证原始数据在所有通道查询结束前不被覆盖。
+    public void ProjectWindow(SampleWindow window, int width, List<TracePoint> output)
+    {
         output.Clear();
-        var available = Available;
-        int length = Math.Min(count, available.Count);
-        long left = Math.Clamp(start ?? End - length, available.Start, End - length);
+        var (left, length) = window;
         int columns = Math.Min(length, width);
         bool breakLine = true;
         for (int col = 0; col < columns; col++)
@@ -93,7 +105,6 @@ internal sealed class SampleStore(int capacity, long origin = 0)
             }
             run.Flush(output, ref breakLine);
         }
-        return new(left, length);
     }
 
     private struct Run

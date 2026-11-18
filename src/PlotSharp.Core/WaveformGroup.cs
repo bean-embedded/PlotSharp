@@ -1,0 +1,125 @@
+namespace PlotSharp.Core;
+
+/// <summary>共用采样时钟的通道组。单通道接口读取 CH1；多通道读数和绘图应使用成组接口，避免混用两个写入批次。</summary>
+public abstract class WaveformGroup : IWaveformSource
+{
+    private protected readonly SampleStore[] Stores;
+    private protected readonly object Gate = new();
+    internal WaveformGroup(SampleStore[] stores, double rate) => (Stores, SampleRate) = (stores, rate);
+
+    public int ChannelCount => Stores.Length;
+    public double SampleRate { get; }
+    public SampleWindow Available { get { lock (Gate) return Stores[0].Available; } }
+    public bool TryRead(long index, out float value) { lock (Gate) return Stores[0].TryRead(index, out value); }
+    public SampleWindow Project(long? start, int count, int pixelWidth, List<TracePoint> destination)
+    { lock (Gate) return Stores[0].Project(start, count, pixelWidth, destination); }
+
+    /// <summary>一次读同一序号的所有通道。若序号已被覆盖，返回 false 且不修改 values。NaN 只表示该通道缺样。</summary>
+    public bool TryReadFrame(long index, Span<float> values)
+    {
+        if (values.Length < ChannelCount) throw new ArgumentException("One value per channel is required.", nameof(values));
+        lock (Gate)
+        {
+            if (!Stores[0].TryRead(index, out var first)) return false;
+            values[0] = first;
+            for (int c = 1; c < ChannelCount; c++) Stores[c].TryRead(index, out values[c]);
+            return true;
+        }
+    }
+
+    /// <summary>同一把锁内确定窗口并查询各路；每路使用独立输出列表，传 null 表示隐藏该路、跳过其查询。</summary>
+    public SampleWindow ProjectChannels(long? start, int count, int pixelWidth, ReadOnlySpan<List<TracePoint>?> destinations)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
+        if (destinations.Length != ChannelCount) throw new ArgumentException("One list slot per channel is required.", nameof(destinations));
+        lock (Gate)
+        {
+            var window = Stores[0].ResolveWindow(start, count);
+            for (int c = 0; c < ChannelCount; c++)
+                if (destinations[c] is { } output) Stores[c].ProjectWindow(window, pixelWidth, output);
+            return window;
+        }
+    }
+}
+
+/// <summary>等间隔同步采集；容量和触发窗口均以“每路的样本数”计，不是交错数组的元素数。</summary>
+public sealed class SynchronizedWaveformBuffer : WaveformGroup
+{
+    private SingleTrigger? _armed;
+    private int _triggerChannel;
+    private float _previous;
+    private long? _edgeIndex;
+    private FrozenWaveformGroup? _capture;
+    public int Capacity { get; }
+    public FrozenWaveformGroup? Capture { get { lock (Gate) return _capture; } }
+
+    public SynchronizedWaveformBuffer(int channelCount, int capacity, double sampleRate)
+        : base(CreateStores(channelCount, capacity, sampleRate), sampleRate) => Capacity = capacity;
+
+    private static SampleStore[] CreateStores(int channels, int capacity, double rate)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(channels);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
+        if (!double.IsFinite(rate) || rate <= 0) throw new ArgumentOutOfRangeException(nameof(rate));
+        return Enumerable.Range(0, channels).Select(_ => new SampleStore(capacity)).ToArray();
+    }
+
+    /// <summary>输入排列为 [时刻0的CH1, CH2, …, 时刻1的CH1, CH2, …]。残缺帧整批拒绝，不移动任何通道。</summary>
+    public void AppendInterleaved(ReadOnlySpan<float> samples)
+    {
+        int channels = ChannelCount;
+        if (samples.Length % channels != 0) throw new ArgumentException("Incomplete interleaved frame.", nameof(samples));
+        lock (Gate)
+        {
+            for (int offset = 0; offset < samples.Length; offset += channels)
+            {
+                long index = Stores[0].End;
+                for (int c = 0; c < channels; c++) Stores[c].Add(samples[offset + c]);
+                if (_armed is not { } t) continue;
+                float current = samples[offset + _triggerChannel];
+                // 边沿可能跨批次，但不能跨缺口。只记第一个边沿，等待同一帧上的所有通道收齐后触发数据。
+                if (_edgeIndex is null && index - t.Before >= Stores[0].Available.Start &&
+                    float.IsFinite(_previous) && float.IsFinite(current) && (t.Edge == TriggerEdge.Rising
+                        ? _previous < t.Level && current >= t.Level : _previous > t.Level && current <= t.Level))
+                    _edgeIndex = index;
+                _previous = current;
+                if (_edgeIndex is long edge && index - edge == t.After)
+                {
+                    // 例如边沿 #100、Before=2、After=1：在收到 #101 时复制所有通道的 #98..#101。
+                    // 必须在继续处理本批的下一帧之前复制，否则超长批次可能先覆盖前触发历史。
+                    _capture = Snapshot(new(edge - t.Before, t.Before + 1 + t.After), edge, _triggerChannel);
+                    _armed = null; _edgeIndex = null;
+                }
+            }
+        }
+    }
+
+    /// <summary>在指定通道（从 0 起）等待一次边沿。所有通道共用同一个捕获窗口；重新布防会清空上次捕获。</summary>
+    public void ArmSingle(int channel, SingleTrigger trigger)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(channel);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(channel, ChannelCount);
+        if (!float.IsFinite(trigger.Level) || !Enum.IsDefined(trigger.Edge) || trigger.Before < 0 || trigger.After < 0
+            || (long)trigger.Before + trigger.After + 1 > Capacity) throw new ArgumentOutOfRangeException(nameof(trigger));
+        lock (Gate)
+        {
+            _triggerChannel = channel;
+            _previous = Stores[channel].TryRead(Stores[channel].End - 1, out var last) ? last : float.NaN;
+            _armed = trigger; _edgeIndex = null; _capture = null;
+        }
+    }
+    public void CancelSingle() { lock (Gate) { _armed = null; _edgeIndex = null; _capture = null; } }
+    public FrozenWaveformGroup Freeze() { lock (Gate) return Snapshot(Stores[0].Available, null, null); }
+    private FrozenWaveformGroup Snapshot(SampleWindow window, long? edge, int? channel) =>
+        new(Array.ConvertAll(Stores, s => s.Copy(window)), SampleRate, edge, channel);
+}
+
+/// <summary>各通道独立拥有同一窗口的原始数据；手动冻结没有触发通道和触发序号。</summary>
+public sealed class FrozenWaveformGroup : WaveformGroup
+{
+    internal FrozenWaveformGroup(SampleStore[] stores, double rate, long? edge, int? channel) : base(stores, rate)
+    { TriggerIndex = edge; TriggerChannel = channel; FirstChannel = new(stores[0], rate, edge); }
+    public long? TriggerIndex { get; }
+    public int? TriggerChannel { get; }
+    internal FrozenWaveform FirstChannel { get; }
+}

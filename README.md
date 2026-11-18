@@ -1,8 +1,8 @@
 # PlotSharp
 
-面向等间隔采样信号的 C# / Avalonia 波形控件。**当前为单通道 MVP**：可以从采集线程批量写入，在实时全览里找到一个只有一个采样周期的尖峰，再冻结并放大到原始点。不是设备驱动，也没有声称比 ScottPlot、OxyPlot 或 VOFA+ 更快。
+面向等间隔采样信号的 C# / Avalonia 波形控件。**当前支持四路同步显示与捕获**：一张图上叠加四路波形，从任一路触发，同时冻结四路，放大后用同一个游标读取同一采样时刻的值。原单通道 API 保持可用。它不是设备驱动。
 
-![真实 Avalonia Demo：单次上升沿捕获，保留 1.80 V 的尖峰](docs/images/capture.png)
+![四通道同步捕获：黄色尖峰、青色方波、紫色正弦和蓝色脉冲/已知缺口](docs/images/capture.png)
 
 ## 运行和验收
 
@@ -12,10 +12,11 @@
 dotnet run --project samples/PlotSharp.Demo -c Release
 ```
 
-1. Demo 以标称 20 kSa/s 输入波形，每两秒注入一个 1.80 V 的单采样尖峰；这是桌面定时器模拟，不是硬实时采集。
-2. 点 **单次触发 ↑ 1 V**。达到阈值并收齐触发后的数据时自动冻结。画面含 4096 个触发前样本、触发点本身和 4095 个触发后样本。后台仍在采集。
-3. 点 **放大触发点**，可见连续的 17 个原始点。鼠标移到中心点可读绝对样本序号及电压。支持滚轮锚点缩放、左键拖动平移；**全览**查看当前记录，**实时跟随**回到采集尾部。
-4. 也可以手动点 **冻结** 保存当前保留的历史（Demo 约 4 秒）。
+1. Demo 每路标称 20 kSa/s，CH1 每两秒注入一个 1.80 V 的单采样尖峰；这是桌面定时器模拟，不是硬实时采集。
+2. 默认触发源是 CH1，点 **单次触发 ↑ 1 V**。达到阈值并收齐触发后的数据时自动冻结。画面含 4096 个触发前样本、触发点本身和 4095 个触发后样本。后台仍在采集。
+3. 点 **放大触发点**，可见连续的 17 个原始点。鼠标移到中心点可读该序号上所有可见通道的电压。冻结或拖到历史后，滚轮以鼠标下的样本为锚点；在实时跟随中，滚轮只改变时基，最新样本仍在右端。左键拖动平移；**全览**查看当前记录，**实时跟随**回到采集尾部。
+4. 切到 **实时跟随**，在下拉框选择 CH2，取消勾选 CH2 再点单次触发：即使不显示这一路，它仍可触发四路捕获。重新勾选即可检查当时的方波边沿。
+5. 也可以手动点 **冻结** 保存当前保留的历史（Demo 约 4 秒）。
 
 ![同一次冻结记录放大到 17 个原始采样点](docs/images/detail.png)
 
@@ -24,23 +25,28 @@ dotnet run --project samples/PlotSharp.Demo -c Release
 引用 `src/PlotSharp.Avalonia/PlotSharp.Avalonia.csproj`（包含 Core 依赖）。例如在 XAML 命名空间 `xmlns:ps="using:PlotSharp.Avalonia"` 中使用 `<ps:WaveformView Source="{Binding Channel}" />`，或在代码中：
 
 ```csharp
-// UI 线程；20 kSa/s，保留最近 4 秒
-var channel = new WaveformBuffer(capacity: 80_000, sampleRate: 20_000);
-var view = new WaveformView { Source = channel };
+// UI 线程；每路 20 kSa/s，保留最近 4 秒。
+var group = new SynchronizedWaveformBuffer(channelCount: 4, capacity: 80_000, sampleRate: 20_000);
+var view = new WaveformView { Source = group };
 view.SetVerticalRange(-1, 2);
 view.SetWindow(null, 8192); // null = 实时跟随
 
-// 采集回调线程可直接调用。返回后即可复用设备缓冲区。
-void OnSamples(ReadOnlySpan<float> block) => channel.Append(block);
+// 例如两个采样时刻的数据依次排列为 [a0,b0,c0,d0, a1,b1,c1,d1]。
+// 不完整的交错帧整批拒绝；AppendInterleaved 返回后可复用调用者的内存。
+void OnSamples(ReadOnlySpan<float> block) => group.AppendInterleaved(block);
+
+// 通道编号从 0 起：任一路都可作为触发源，触发前后点数均不含边沿点本身。
+group.ArmSingle(channel: 1, new SingleTrigger(Level: 1f, Before: 4096, After: 4095));
+// 收齐后在 UI 线程检查 group.Capture，把非空快照赋给 view.Source。
 ```
 
-`WaveformBuffer` 在 `PlotSharp.Core`；`WaveformView` 在 `PlotSharp.Avalonia`。`ArmSingle(new SingleTrigger(1f, 4096, 4095))` 在**原始样本**上检测边沿，允许跨批触发。`Capture` 在完成前为 null，完成后是拥有独立数据的 `FrozenWaveform`；UI 可把它赋给 `Source`。也可设置 `TriggerEdge.Falling`。`NaN` 或无穷值表示已知缺失，渲染不跨缺口连线，也不会跨缺口触发；本版不会自动推断设备丢包。
+`SynchronizedWaveformBuffer` 在 `PlotSharp.Core`，`WaveformView` 在 `PlotSharp.Avalonia`。实时和冻结数据都可用 `TryReadFrame` 在同一序号上读取全部原始值。`NaN` 表示该路缺样，其他路照常绘制；上位机不会自行推断设备丢包。`SetChannelVisible` 只切换显示，不影响采集和触发。只有一路信号时仍可使用 `WaveformBuffer.Append` 和原来的 `ArmSingle`。
 
 ## 实现与边界
 
 - **Core**：固定容量环形历史、64 位绝对序号、每 64 个样本的区块极值索引。每个像素列按时间顺序输出首、末、最小、最大样本；含缺口时分连续段处理；数据稀疏时输出原始点。没有假设所有帧都只需 O(像素宽度) 时间。
 - **Avalonia**：单个自绘控件，约 16 ms 检查一次数据变化，默认 1 个物理像素线宽，不对样本逐个发 UI 事件。控件的配置与视口操作都在 UI 线程上进行。
-- **线程与内存**：追加和实时查询按操作加锁，保证单帧一致；冻结/触发时会在锁内复制所需历史。对于极长窗口或超大单批写入，两者可能互相等待。需要稳定回看的数据必须先冻结，活跃环形缓冲中的旧样本终会覆盖。更深的摘要索引、短租约读取与多通道同步留待单独验证。
+- **线程与内存**：追加和实时查询按操作加锁，保证单帧一致；冻结/触发时会在锁内复制所需历史。对于极长窗口或超大单批写入，两者可能互相等待。需要稳定回看的数据必须先冻结，活跃环形缓冲中的旧样本终会覆盖。同组通道由设备提供相同时钟的完整采样帧；不支持把异步设备自动对时。更深的摘要索引和缩短锁占用留待后续验证。
 
 ## 测试和性能探针
 
@@ -52,4 +58,6 @@ dotnet run --project benchmarks/PlotSharp.Benchmarks -c Release --no-build
 
 测试包含随机窗口与原始数据对照、环绕、尖峰/缺口、跨块上升/下降沿、后台继续写时的冻结所有权，以及真实 Skia 像素、滚轮和 Demo 按钮的无头测试。要重新导出上方截图，可在运行测试前将 `PLOTSHARP_PREVIEW_DIR` 设置为目标目录。
 
-探针为**单线程、非限速的 Core 测量**，4 个独立通道各保留 100 万点，每轮追加 16,667 点/通道，再查询各自整个窗口（1920 列）。预热 30 轮，统计 120 轮，写入和查询分别计时。**不含** UI 绘制、实际上屏、设备输入延迟或竞品；不要将它换算成 FPS。全项目目标与同画质竞品基准口径见 [路线图](ROADMAP.zh-CN.md)。下一里程碑优先做四通道同步显示与同数据回放对照。
+探针为**单线程、非限速的 Core 测量**，同一同步组内 4 个通道各保留 100 万点，每轮追加 16,667 点/通道，再查询各自整个窗口（1920 列）。预热 30 轮，统计 120 轮，写入和查询分别计时。**不含** UI 绘制、实际上屏、设备输入延迟或竞品；不要将它换算成 FPS。另有 [三库 1080p 离屏平移对照、实测结果和复跑命令](docs/benchmarks/four-channel-replay.md)。下一步是测真实窗口在滚动写入时的帧间隔和采集到显示的延迟；离屏耗时不能替代这些指标。全项目目标见 [路线图](ROADMAP.zh-CN.md)。
+
+针对实时 Demo，还有独立的 [Windows 鼠标移动探针和修复前后实测](docs/benchmarks/pointer-sweep.md)。移动鼠标时，底部读数在下一次动画帧读取最新位置的原始样本，不按鼠标事件数排版；鼠标静止时，约 40 ms 检查一次读数是否随实时窗口变化。
