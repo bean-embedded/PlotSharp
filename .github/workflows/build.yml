@@ -1,0 +1,19 @@
+name: build-and-test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet restore PlotSharp.sln
+      - run: dotnet build PlotSharp.sln -c Release --no-restore -warnaserror
+      - run: dotnet test tests/PlotSharp.Tests -c Release --no-build
