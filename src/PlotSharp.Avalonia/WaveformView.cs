@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -23,6 +25,8 @@ public sealed class WaveformView : Control
     public bool ShowGrid { get => GetValue(ShowGridProperty); set => SetValue(ShowGridProperty, value); }
     static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty);
 
+    private static readonly Meter Meter = new("PlotSharp.Avalonia");
+    private static readonly Histogram<double> GeometryTime = Meter.CreateHistogram<double>("plotsharp.geometry.record", "ms");
     private static readonly IBrush BackgroundBrush = Brush.Parse("#10191F");
     private static readonly IBrush[] Palette = [Brush.Parse("#FFCF63"), Brush.Parse("#60DACE"), Brush.Parse("#DF95E8"), Brush.Parse("#7BA9FF")];
     public static IBrush ChannelBrush(int channel)
@@ -157,9 +161,12 @@ public sealed class WaveformView : Control
             _penScale = scale;
             _pens = Array.ConvertAll(Palette, brush => new Pen(brush, 1 / scale));
         }
+        bool measureGeometry = GeometryTime.Enabled;
+        long begin = measureGeometry ? Stopwatch.GetTimestamp() : 0;
         for (int c = 0; c < _visible.Length; c++)
             if (_visible[c] is { } points && points.Count != 0)
                 DrawChannel(context, points, _pens[c % _pens.Length], w, width, size);
+        if (measureGeometry) GeometryTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
     }
 
     private void DrawChannel(DrawingContext context, List<TracePoint> points, Pen pen, SampleWindow w, int width, Size size)

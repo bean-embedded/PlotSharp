@@ -29,6 +29,17 @@ public sealed class StressResultTests
     }
 
     [Fact]
+    public void StageTimesUseOnlyObservedAdvancingSteadyFrames()
+    {
+        var feed = new Feed(T(0), T(60), [Block(0, 5), Block(10, 25), Block(20, 55)]);
+        var r = StressResult.Measure(feed, [Frame(0, 10, 20) with { LockedProjectionMs = 3, GeometryRecordMs = .5 },
+            Frame(0, 20, 40), // 没采到的阶段不是 0 ms。
+            Frame(0, 30, 70) with { LockedProjectionMs = 99, GeometryRecordMs = 80 }]);
+        Assert.Equal(new Distribution(1, 3, 3, 3), r.LockedProjectionMs);
+        Assert.Equal(new Distribution(1, .5, .5, .5), r.GeometryRecordMs);
+    }
+
+    [Fact]
     public void PartialOrExpiredBatchIsNotCountedAsVisibleAndUnseenTailIsSeparate()
     {
         var feed = new Feed(T(0), T(100), [Block(0, 1), Block(10, 20), Block(20, 40), Block(30, 60)]);
