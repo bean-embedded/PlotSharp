@@ -1,6 +1,6 @@
 # PlotSharp：C# + Avalonia 实时波形控件开发路线图
 
-**当前已验证**：.NET 11 单通道接口、四通道原子写入/同步冻结、同轴显示与 [三库离屏回放](docs/benchmarks/four-channel-replay.md)。下表中的 10 秒滚动、真实上屏、8 小时稳定性等是验收目标，不是已实现指标。
+**当前已验证**：.NET 11 单通道接口、四通道原子写入/同步冻结、同轴显示与 [三库离屏回放](docs/benchmarks/four-channel-replay.md)。已有 [4 × 1 MSa/s、保留并显示 10 秒的 60 秒原生窗口基线](docs/benchmarks/live-stress.md)。该基线用于定位差距，不代表已经达到下表的延迟门槛；真实上屏和 8 小时稳定性也仍待验证。
 
 ## 产品边界与成功标准
 
