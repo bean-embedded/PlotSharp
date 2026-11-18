@@ -59,3 +59,5 @@ dotnet run --project benchmarks/PlotSharp.Benchmarks -c Release --no-build
 测试包含随机窗口与原始数据对照、环绕、尖峰/缺口、跨块上升/下降沿、后台继续写时的冻结所有权，以及真实 Skia 像素、滚轮和 Demo 按钮的无头测试。要重新导出上方截图，可在运行测试前将 `PLOTSHARP_PREVIEW_DIR` 设置为目标目录。
 
 探针为**单线程、非限速的 Core 测量**，同一同步组内 4 个通道各保留 100 万点，每轮追加 16,667 点/通道，再查询各自整个窗口（1920 列）。预热 30 轮，统计 120 轮，写入和查询分别计时。**不含** UI 绘制、实际上屏、设备输入延迟或竞品；不要将它换算成 FPS。另有 [三库 1080p 离屏平移对照、实测结果和复跑命令](docs/benchmarks/four-channel-replay.md)。下一步是测真实窗口在滚动写入时的帧间隔和采集到显示的延迟；离屏耗时不能替代这些指标。全项目目标见 [路线图](ROADMAP.zh-CN.md)。
+
+针对实时 Demo，还有独立的 [Windows 鼠标移动探针和修复前后实测](docs/benchmarks/pointer-sweep.md)。底部读数按约 40 ms 合并更新，仍读取指针下的原始样本；这个节奏不限制采集或波形刷新。

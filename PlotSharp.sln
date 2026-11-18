@@ -27,6 +27,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlotSharp.OxyPlotReplay", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlotSharp.ScottPlotReplay", "benchmarks\Replay\PlotSharp.ScottPlotReplay\PlotSharp.ScottPlotReplay.csproj", "{8DD083E3-3437-4F5E-88E6-0DA41EEBEA79}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PointerSweep", "benchmarks\PointerSweep\PointerSweep.csproj", "{CA027956-9EAC-473C-B952-A004C421496A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -121,6 +123,18 @@ Global
 		{8DD083E3-3437-4F5E-88E6-0DA41EEBEA79}.Release|x64.Build.0 = Release|Any CPU
 		{8DD083E3-3437-4F5E-88E6-0DA41EEBEA79}.Release|x86.ActiveCfg = Release|Any CPU
 		{8DD083E3-3437-4F5E-88E6-0DA41EEBEA79}.Release|x86.Build.0 = Release|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Debug|x64.Build.0 = Debug|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Debug|x86.Build.0 = Debug|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Release|x64.ActiveCfg = Release|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Release|x64.Build.0 = Release|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Release|x86.ActiveCfg = Release|Any CPU
+		{CA027956-9EAC-473C-B952-A004C421496A}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -134,5 +148,6 @@ Global
 		{269FE22D-A869-571A-8582-EFC902B72EA4} = {66320409-64EC-F7C5-3DEF-65E7510DAAD1}
 		{060CF753-2D66-498E-9D40-4D08D9CCB6CC} = {269FE22D-A869-571A-8582-EFC902B72EA4}
 		{8DD083E3-3437-4F5E-88E6-0DA41EEBEA79} = {269FE22D-A869-571A-8582-EFC902B72EA4}
+		{CA027956-9EAC-473C-B952-A004C421496A} = {66320409-64EC-F7C5-3DEF-65E7510DAAD1}
 	EndGlobalSection
 EndGlobal

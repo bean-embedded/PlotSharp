@@ -15,6 +15,80 @@ namespace PlotSharp.Tests;
 public sealed class DemoTests
 {
     [AvaloniaFact]
+    public async Task CursorBurstUsesLatestRawFrameWithoutResizingFrozenPlot()
+    {
+        var live = new SynchronizedWaveformBuffer(4, 8192, 20000);
+        var samples = new float[4 * 8192];
+        for (int i = 0; i < samples.Length; i++) samples[i] = i % 4 == 2 ? float.NaN : i / 1000f;
+        live.AppendInterleaved(samples);
+        var window = new ScopeWindow(live) { Width = 560 };
+        try
+        {
+            window.Show();
+            var view = window.GetVisualDescendants().OfType<WaveformView>().Single();
+            view.Source = live.Freeze();
+            using var frame = window.CaptureRenderedFrame();
+            var bounds = view.Bounds;
+            var cursor = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CursorReadout");
+            var origin = view.TranslatePoint(default, window)!.Value;
+
+            // 在同一次路由事件的隧道与冒泡阶段夹住 Demo 的处理器；断言不依赖 CI 的定时器精度。
+            int routed = 0; string? before = null;
+            view.AddHandler(InputElement.PointerMovedEvent, (_, _) => before = cursor.Text, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            view.PointerMoved += (_, _) => { Assert.Equal(before, cursor.Text); routed++; };
+            for (int x = 1; x <= 128; x++) window.MouseMove(origin + new Point(x, 30));
+            Assert.True(routed > 1);
+            var raw = new float[4];
+            Assert.True(view.TryReadFrameAt(128, raw, out long index));
+            string expected = $"#{index:N0}   CH1: {raw[0]:F3} V   CH2: {raw[1]:F3} V   CH3: 缺样   CH4: {raw[3]:F3} V";
+            await WaitForCursor(() => cursor.Text == expected);
+            using var withReadout = window.CaptureRenderedFrame(); Assert.Equal(bounds, view.Bounds);
+
+            var toggle = window.GetVisualDescendants().OfType<CheckBox>().Single(c => Equals(c.Content, "CH2"));
+            toggle.IsChecked = false;
+            await WaitForCursor(() => cursor.Text == expected.Replace($"   CH2: {raw[1]:F3} V", ""));
+            using var afterToggle = window.CaptureRenderedFrame(); Assert.Equal(bounds, view.Bounds);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task StationaryCursorFollowsLiveWindowAndExitCancelsPendingPosition()
+    {
+        var live = new SynchronizedWaveformBuffer(4, 16384, 20000);
+        var batch = new float[8192 * 4]; live.AppendInterleaved(batch);
+        var window = new ScopeWindow(live);
+        try
+        {
+            window.Show(); using var frame = window.CaptureRenderedFrame();
+            var view = window.GetVisualDescendants().OfType<WaveformView>().Single();
+            var origin = view.TranslatePoint(default, window)!.Value;
+            var cursor = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CursorReadout");
+            window.MouseMove(origin + new Point(100, 30));
+            Assert.True(view.TryReadAt(100, out long first, out _));
+            await WaitForCursor(() => cursor.Text?.StartsWith($"#{first:N0} ") == true);
+            live.AppendInterleaved(batch); view.InvalidateVisual(); using var next = window.CaptureRenderedFrame();
+            await WaitForCursor(() => cursor.Text?.StartsWith($"#{(first + 8192):N0} ") == true);
+
+            window.MouseMove(origin + new Point(200, 30)); window.MouseMove(new Point(2, 2));
+            Assert.True(string.IsNullOrEmpty(cursor.Text));
+            await Task.Delay(120, TestContext.Current.CancellationToken);
+            Assert.True(string.IsNullOrEmpty(cursor.Text));
+        }
+        finally { window.Close(); }
+    }
+
+    private static async Task WaitForCursor(Func<bool> ready)
+    {
+        var timeout = Stopwatch.StartNew();
+        while (!ready())
+        {
+            Assert.True(timeout.Elapsed < TimeSpan.FromSeconds(4), "Cursor did not show the expected sample");
+            await Task.Delay(15, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task HiddenSecondChannelCanTriggerWithAFlatFirstChannel()
     {
         var live = new SynchronizedWaveformBuffer(4, 8192, 20000);

@@ -31,7 +31,8 @@ public sealed class WaveformView : Control
         Trigger = new(Brush.Parse("#72C9B4"), 1, DashStyle.Dash);
     private List<TracePoint>[] _traces = [];
     private List<TracePoint>?[] _visible = [];
-    private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    // 波形失效检查跟随渲染优先级，而非等输入队列空闲；计时器仍只在有新数据时请求重绘。
+    private readonly DispatcherTimer _refresh = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
     private int _count = 8192;
     private long? _left;
     private long _renderedEnd = -1;

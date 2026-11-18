@@ -1,3 +1,4 @@
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -13,46 +14,54 @@ internal sealed class ScopeWindow : Window
     internal const int WindowSize = 8192;
     private readonly SynchronizedWaveformBuffer _live;
     private readonly WaveformView _view = new();
-    private readonly TextBlock _status = new(), _cursor = new(), _span = new();
-    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromMilliseconds(40) };
+    private readonly TextBlock _status = new(), _span = new();
+    private readonly TextBlock _cursor = new() { Name = "CursorReadout", MinHeight = 22, LineHeight = 22, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly StringBuilder _readout = new();
+    private readonly float[] _values;
+    private double? _cursorX;
+    private long? _cursorIndex;
+    private int _scaleCount = -1;
+    private readonly DispatcherTimer _poll = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
     private bool _armed;
     private readonly ComboBox _trigger = new();
     private readonly Button _detail;
 
     public ScopeWindow(SynchronizedWaveformBuffer input)
     {
-        _live = input;
+        _live = input; _values = new float[input.ChannelCount];
         Title = "PlotSharp · 四通道同步捕获"; Width = 960; Height = 520; MinWidth = 560; MinHeight = 340;
-        var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto") };
+        var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,Auto") };
         var title = new TextBlock { Text = "PlotSharp   /   四通道波形监视器", FontSize = 22, FontWeight = FontWeight.Medium };
         var commands = new WrapPanel { Margin = new Thickness(0, 10) };
         Add("实时跟随", Live); Add("冻结", Freeze); Add("单次触发 ↑ 1 V", Arm); Add("全览", Overview);
         _detail = Add("放大触发点", Detail); _detail.IsEnabled = false;
         var footer = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var t in new[] { _status, _span, _cursor }) { t.Margin = new Thickness(0, 0, 16, 0); footer.Children.Add(t); }
+        foreach (var t in new[] { _status, _span }) { t.Margin = new Thickness(0, 0, 16, 0); footer.Children.Add(t); }
         var channels = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         for (int c = 0; c < input.ChannelCount; c++)
         {
             int channel = c;
             var toggle = new CheckBox { Content = $"CH{c + 1}", Foreground = WaveformView.ChannelBrush(c),
                 IsChecked = true, Margin = new Thickness(0, 0, 14, 0) };
-            toggle.IsCheckedChanged += (_, _) => { _view.SetChannelVisible(channel, toggle.IsChecked == true); _cursor.Text = ""; };
+            toggle.IsCheckedChanged += (_, _) => { _view.SetChannelVisible(channel, toggle.IsChecked == true); InvalidateReadout(); };
             channels.Children.Add(toggle);
         }
         channels.Children.Add(new TextBlock { Text = "触发源", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6,0,8,0) });
         _trigger.ItemsSource = Enumerable.Range(1, input.ChannelCount).Select(n => $"CH{n}").ToArray();
         _trigger.SelectedIndex = 0; channels.Children.Add(_trigger);
-        layout.Children.Add(title); Put(commands, 1); Put(channels, 2); Put(_view, 3); Put(footer, 4); Content = layout;
+        layout.Children.Add(title); Put(commands, 1); Put(channels, 2); Put(_view, 3); Put(footer, 4);
+        // 单独预留一行：读数出现、消失或变长时，不让底栏换行挤压绘图区。
+        Put(_cursor, 5); Content = layout;
+        _view.PropertyChanged += (_, e) => { if (e.Property == WaveformView.SourceProperty) InvalidateReadout(); };
         Live();
-        var values = new float[input.ChannelCount];
         _view.PointerMoved += (_, e) =>
         {
-            if (!_view.TryReadFrameAt(e.GetPosition(_view).X, values, out var index)) { _cursor.Text = "—"; return; }
-            var readouts = Enumerable.Range(0, values.Length).Where(_view.IsChannelVisible)
-                .Select(c => $"CH{c + 1}: {(float.IsFinite(values[c]) ? $"{values[c]:F3} V" : "缺样")}");
-            _cursor.Text = $"#{index:N0}   {string.Join("   ", readouts)}";
+            // 鼠标报告率可能远高于屏幕刷新率。只保留最后的位置，不在输入回调里争用采集锁或排版文本。
+            var point = e.GetPosition(_view);
+            if (new Rect(_view.Bounds.Size).Contains(point)) _cursorX = point.X;
+            else ClearCursor(); // 拖动时控件捕获了指针，也可能收到边界外的移动。
         };
-        _view.PointerExited += (_, _) => _cursor.Text = "";
+        _view.PointerExited += (_, _) => ClearCursor();
         _poll.Tick += (_, _) =>
         {
             // 触发判断在写样本时完成。UI 只等完整快照再切换数据源，采集线程无需暂停。
@@ -60,12 +69,13 @@ internal sealed class ScopeWindow : Window
             {
                 _armed = false; _view.Source = capture; Overview(); _detail.IsEnabled = true;
                 long edge = capture.TriggerIndex!.Value;
-                capture.TryReadFrame(edge, values);
+                capture.TryReadFrame(edge, _values);
                 int channel = capture.TriggerChannel!.Value;
                 _trigger.IsEnabled = true;
-                _status.Text = $"CH{channel + 1} 已触发 · #{edge:N0} · {values[channel]:F2} V";
+                _status.Text = $"CH{channel + 1} 已触发 · #{edge:N0} · {_values[channel]:F2} V";
             }
             UpdateScale(_view.VisibleWindow.Count);
+            RefreshReadout();
         };
         Opened += (_, _) => _poll.Start();
         Closed += (_, _) => _poll.Stop();
@@ -79,8 +89,41 @@ internal sealed class ScopeWindow : Window
         }
     }
 
+    private void ClearCursor()
+    {
+        _cursorX = null; InvalidateReadout();
+    }
+
+    private void InvalidateReadout()
+    {
+        _cursorIndex = null; _cursor.Text = null;
+    }
+
+    private void RefreshReadout()
+    {
+        if (_cursorX is not double x) return;
+        // 以已绘制的窗口为准：实时跟随时即使鼠标静止，同一像素也会对应新的原始采样序号。
+        if (!_view.TryReadFrameAt(x, _values, out long index))
+        {
+            _cursorIndex = null; _cursor.Text = "—"; return;
+        }
+        if (_cursorIndex == index) return; // 切换数据源或显隐通道会先作废缓存。
+        _cursorIndex = index;
+        _readout.Clear().Append($"#{index:N0}");
+        for (int c = 0; c < _values.Length; c++)
+        {
+            if (!_view.IsChannelVisible(c)) continue;
+            _readout.Append($"   CH{c + 1}: ");
+            if (float.IsFinite(_values[c])) _readout.Append($"{_values[c]:F3} V");
+            else _readout.Append("缺样");
+        }
+        _cursor.Text = _readout.ToString();
+    }
+
     private void UpdateScale(int count)
     {
+        if (_scaleCount == count) return;
+        _scaleCount = count;
         if (count < 2) { _span.Text = "—   0.5 V/格"; return; }
         double ms = 1000.0 * (count - 1) / _live.SampleRate / 10;
         _span.Text = ms < 1 ? $"{ms * 1000:G3} µs/格   0.5 V/格" : $"{ms:G3} ms/格   0.5 V/格";
