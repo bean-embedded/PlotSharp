@@ -15,6 +15,41 @@ namespace PlotSharp.Tests;
 public sealed class DemoTests
 {
     [AvaloniaFact]
+    public void WheelZoomPreservesLiveFollowButDoesNotPullHistoryBackToTail()
+    {
+        var live = new SynchronizedWaveformBuffer(4, 16384, 20000);
+        live.AppendInterleaved(new float[8192 * 4]);
+        var window = new ScopeWindow(live);
+        try
+        {
+            window.Show(); using var first = window.CaptureRenderedFrame();
+            var view = window.GetVisualDescendants().OfType<WaveformView>().Single();
+            var origin = view.TranslatePoint(default, window)!.Value;
+            var at = origin + new Point(200, 30);
+            void Draw() { view.InvalidateVisual(); using var frame = window.CaptureRenderedFrame(); }
+            void Wheel(double delta) { window.MouseWheel(at, new Vector(0, delta), RawInputModifiers.None); Draw(); }
+
+            Wheel(10);
+            Assert.Equal(new(8192 - 110, 110), view.VisibleWindow);
+            live.AppendInterleaved(new float[400 * 4]); Draw();
+            Assert.Equal(new(8592 - 110, 110), view.VisibleWindow);
+
+            // 主动拖离尾端后，即使来源仍在写，也应保持历史锚点；鼠标移动本身不应等同于拖动。
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseMove(at + new Point(300, 0), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(at + new Point(300, 0), MouseButton.Left); Draw();
+            Assert.True(view.VisibleWindow.End < live.Available.End);
+            Assert.True(view.TryReadAt(200, out long anchor, out _));
+            Wheel(1);
+            Assert.True(view.TryReadAt(200, out long afterZoom, out _));
+            Assert.InRange(afterZoom, anchor - 1, anchor + 1);
+            var history = view.VisibleWindow;
+            live.AppendInterleaved(new float[400 * 4]); Draw(); Assert.Equal(history, view.VisibleWindow);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task CursorBurstUsesLatestRawFrameWithoutResizingFrozenPlot()
     {
         var live = new SynchronizedWaveformBuffer(4, 8192, 20000);
@@ -31,6 +66,12 @@ public sealed class DemoTests
             var bounds = view.Bounds;
             var cursor = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CursorReadout");
             var origin = view.TranslatePoint(default, window)!.Value;
+            Assert.True(view.TryReadAt(80, out long anchor, out _));
+            window.MouseWheel(origin + new Point(80, 30), new Vector(0, 10), RawInputModifiers.None);
+            using var zoomed = window.CaptureRenderedFrame();
+            Assert.Equal(110, view.VisibleWindow.Count);
+            Assert.True(view.TryReadAt(80, out long afterZoom, out _));
+            Assert.InRange(afterZoom, anchor - 1, anchor + 1);
 
             // 在同一次路由事件的隧道与冒泡阶段夹住 Demo 的处理器；断言不依赖 CI 的定时器精度。
             int routed = 0; string? before = null;

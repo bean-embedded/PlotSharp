@@ -15,6 +15,9 @@ public sealed class WaveformView : Control
         AvaloniaProperty.Register<WaveformView, IWaveformSource?>(nameof(Source));
     public IWaveformSource? Source { get => GetValue(SourceProperty); set => SetValue(SourceProperty, value); }
 
+    /// <summary>跟随尾部时，滚轮只改变时基，不定位历史。实时监视可启用；快照回看应关闭以保留鼠标锚点。</summary>
+    public bool KeepFollowingOnWheelZoom { get; set; }
+
     public static readonly StyledProperty<bool> ShowGridProperty =
         AvaloniaProperty.Register<WaveformView, bool>(nameof(ShowGrid), true);
     public bool ShowGrid { get => GetValue(ShowGridProperty); set => SetValue(ShowGridProperty, value); }
@@ -185,8 +188,11 @@ public sealed class WaveformView : Control
         var w = VisibleWindow;
         if (w.Count == 0 || Source is not { } s || e.Delta.Y == 0) return;
         int count = (int)Math.Clamp(Math.Round(w.Count * Math.Pow(0.65, e.Delta.Y)), 1, Math.Max(1, s.Available.Count));
-        // 鼠标距左端的比例为 f。新左端平移 f × (旧点数 − 新点数)，让光标尽量留在同一个样本上。
-        SetWindow(w.Start + (long)Math.Round(Fraction(e.GetPosition(this).X) * (w.Count - count)), count);
+        // null 左端表示跟随采集尾部。此时若把左端改成绝对序号，波形要等环形缓冲覆盖它才会再动。
+        // 快照或已拖到历史的位置则围绕鼠标缩放，仍能对着同一个原始样本反复放大。
+        long? start = KeepFollowingOnWheelZoom && _left is null ? null
+            : w.Start + (long)Math.Round(Fraction(e.GetPosition(this).X) * (w.Count - count));
+        SetWindow(start, count);
         e.Handled = true;
     }
 
