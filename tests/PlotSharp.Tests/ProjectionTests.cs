@@ -1,0 +1,54 @@
+using PlotSharp.Core;
+using Xunit;
+
+namespace PlotSharp.Tests;
+
+public sealed class ProjectionTests
+{
+    [Fact]
+    public void SingleSamplePeakAndBothSidesOfGapSurviveOnePixelProjection()
+    {
+        var live = new WaveformBuffer(1024, 1);
+        var data = new float[1024]; data[403] = -2; data[417] = 17; data[600] = float.NaN; data[601] = 8;
+        live.Append(data); var points = new List<TracePoint>(); live.Project(null, 1024, 1, points);
+        Assert.Equal(new long[] { 0, 403, 417, 599, 601, 602, 1023 }, points.Select(p => p.Index));
+        Assert.Equal(new long[] { 0, 601 }, points.Where(p => p.StartsSegment).Select(p => p.Index));
+    }
+
+    [Theory]
+    [InlineData(8192, 3)]
+    [InlineData(923, 1)]
+    [InlineData(1021, 1100)]
+    public void IndexedAndFrozenViewsMatchIndependentRawReferenceAfterWraps(int capacity, int maxWidth)
+    {
+        var rng = new Random(217); var live = new WaveformBuffer(capacity, 1);
+        var data = Enumerable.Range(0, capacity * 4 + 19).Select(_ => (float)rng.Next(-90, 91)).ToArray();
+        for (int i = 53; i < data.Length; i += 237) data[i] = float.PositiveInfinity;
+        live.Append(data);
+        foreach (IWaveformSource source in new IWaveformSource[] {live, live.Freeze()})
+        for (int trial = 0; trial < 40; trial++)
+        {
+            int count = rng.Next(1, capacity + 1), width = rng.Next(1, maxWidth + 1);
+            long start = rng.Next((int)source.Available.Start, (int)source.Available.End - count + 1);
+            var expected = new List<TracePoint>(); bool newLine = true;
+            int cols = Math.Min(width, count);
+            for (int c = 0; c < cols; c++)
+            {
+                long from = start + (long)c * count / cols, to = start + (c + 1L) * count / cols;
+                var run = new List<long>();
+                void Flush()
+                {
+                    if (run.Count == 0) return;
+                    foreach (long i in new[]{run[0],run.MinBy(i => data[i]),run.MaxBy(i => data[i]),run[^1]}.Distinct().Order())
+                    { expected.Add(new(i, data[i], newLine)); newLine = false; }
+                    run.Clear();
+                }
+                for (long i = from; i < to; i++)
+                    if (float.IsFinite(data[i])) run.Add(i); else { Flush(); newLine = true; }
+                Flush();
+            }
+            var actual = new List<TracePoint>(); Assert.Equal(new(start, count), source.Project(start, count, width, actual));
+            Assert.Equal(expected, actual);
+        }
+    }
+}
