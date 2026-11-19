@@ -30,25 +30,66 @@ public sealed class ProjectionTests
         {
             int count = rng.Next(1, capacity + 1), width = rng.Next(1, maxWidth + 1);
             long start = rng.Next((int)source.Available.Start, (int)source.Available.End - count + 1);
-            var expected = new List<TracePoint>(); bool newLine = true;
-            int cols = Math.Min(width, count);
-            for (int c = 0; c < cols; c++)
-            {
-                long from = start + (long)c * count / cols, to = start + (c + 1L) * count / cols;
-                var run = new List<long>();
-                void Flush()
-                {
-                    if (run.Count == 0) return;
-                    foreach (long i in new[]{run[0],run.MinBy(i => data[i]),run.MaxBy(i => data[i]),run[^1]}.Distinct().Order())
-                    { expected.Add(new(i, data[i], newLine)); newLine = false; }
-                    run.Clear();
-                }
-                for (long i = from; i < to; i++)
-                    if (float.IsFinite(data[i])) run.Add(i); else { Flush(); newLine = true; }
-                Flush();
-            }
-            var actual = new List<TracePoint>(); Assert.Equal(new(start, count), source.Project(start, count, width, actual));
-            Assert.Equal(expected, actual);
+            AssertMatchesRaw(source, data, start, count, width);
         }
+    }
+
+    [Theory]
+    [InlineData(16_384, 511)] // 正在覆盖一个已建好索引的大块，还差一点才写完整。
+    [InlineData(16_403, 33)]  // 环尾有残块；写指针停在叶块中间。
+    public void PartialOverwritesGapsAndTiedExtremaMatchRawAtAllScales(int capacity, int tail)
+    {
+        var data = new float[3 * capacity + tail];
+        Array.Fill(data, -999f, 0, capacity); // 上一圈的极值不能跑进当前窗口。
+        for (int i = capacity; i < data.Length; i++)
+        {
+            int slot = i % capacity;
+            data[i] = slot switch
+            {
+                // 同一个像素列中既有整块缺口，也有夹在非有限值之间的单点。
+                >= 512 and < 2048 => slot == 1023 ? 8 : (slot % 3) switch
+                    { 0 => float.NaN, 1 => float.NegativeInfinity, _ => float.PositiveInfinity },
+                // 相邻叶块并列极值（取最早）；两个相邻像素边界上的尖峰不能串列。
+                4095 or 4096 => i / capacity * 200 + slot % 2,
+                _ => (slot % 97) - 48 + 100 * (i / capacity)
+            };
+        }
+        var live = new WaveformBuffer(capacity, 1);
+        live.Append(data.AsSpan(0, 2 * capacity + tail));
+        var frozen = live.Freeze();
+        live.Append(data.AsSpan(2 * capacity + tail));
+        foreach (IWaveformSource source in new IWaveformSource[] { frozen, live })
+        {
+            long start = source.Available.Start;
+            foreach (int width in new[] { 1, 2, 4, 7, 32, 127 })
+                AssertMatchesRaw(source, data, start, capacity, width);
+            AssertMatchesRaw(source, data, start - tail + 3072, 2048, 2); // 精确以槽 4096 为两列的分界。
+            AssertMatchesRaw(source, data, start + 7, capacity - 73, 11);
+            AssertMatchesRaw(source, data, start + 1, 777, 1000);
+        }
+    }
+
+    // 独立真值只看原始数组，不知道索引的分块方式；同时对齐绝对序号、数值和断线标记。
+    private static void AssertMatchesRaw(IWaveformSource source, float[] data, long start, int count, int width)
+    {
+        var expected = new List<TracePoint>(); bool newLine = true;
+        int cols = Math.Min(width, count);
+        for (int c = 0; c < cols; c++)
+        {
+            long from = start + (long)c * count / cols, to = start + (c + 1L) * count / cols;
+            var run = new List<long>();
+            void Flush()
+            {
+                if (run.Count == 0) return;
+                foreach (long i in new[]{run[0],run.MinBy(i => data[i]),run.MaxBy(i => data[i]),run[^1]}.Distinct().Order())
+                { expected.Add(new(i, data[i], newLine)); newLine = false; }
+                run.Clear();
+            }
+            for (long i = from; i < to; i++)
+                if (float.IsFinite(data[i])) run.Add(i); else { Flush(); newLine = true; }
+            Flush();
+        }
+        var actual = new List<TracePoint>(); Assert.Equal(new(start, count), source.Project(start, count, width, actual));
+        Assert.Equal(expected, actual);
     }
 }

@@ -1,8 +1,13 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+
 namespace PlotSharp.Core;
 
 /// <summary>共用采样时钟的通道组。单通道接口读取 CH1；多通道读数和绘图应使用成组接口，避免混用两个写入批次。</summary>
 public abstract class WaveformGroup : IWaveformSource
 {
+    private static readonly Meter Meter = new("PlotSharp.Core");
+    private static readonly Histogram<double> ProjectionTime = Meter.CreateHistogram<double>("plotsharp.project.locked", "ms");
     private protected readonly SampleStore[] Stores;
     private protected readonly object Gate = new();
     internal WaveformGroup(SampleStore[] stores, double rate) => (Stores, SampleRate) = (stores, rate);
@@ -32,13 +37,20 @@ public abstract class WaveformGroup : IWaveformSource
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
         if (destinations.Length != ChannelCount) throw new ArgumentException("One list slot per channel is required.", nameof(destinations));
+        SampleWindow window;
+        bool measure = ProjectionTime.Enabled;
+        double elapsed = 0;
         lock (Gate)
         {
-            var window = Stores[0].ResolveWindow(start, count);
+            // 在拿到锁后才计时；退出锁后才通知监听器，避免把排队或诊断回调算进投影。
+            long begin = measure ? Stopwatch.GetTimestamp() : 0;
+            window = Stores[0].ResolveWindow(start, count);
             for (int c = 0; c < ChannelCount; c++)
                 if (destinations[c] is { } output) Stores[c].ProjectWindow(window, pixelWidth, output);
-            return window;
+            if (measure) elapsed = Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
         }
+        if (measure) ProjectionTime.Record(elapsed);
+        return window;
     }
 }
 

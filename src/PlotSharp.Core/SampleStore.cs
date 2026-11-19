@@ -4,12 +4,19 @@ namespace PlotSharp.Core;
 // 例如容量为 4、从序号 0 开始，写入序号 4 会覆盖槽 0；此时还能读取序号 1 到 4。
 internal sealed class SampleStore(int capacity, long origin = 0)
 {
-    private const int BlockSize = 64;
+    private const int LeafSize = 32, GroupSize = LeafSize * 16;
     private readonly long _origin = origin;
     private readonly float[] _raw = new float[capacity];
-    private readonly Block[] _blocks = new Block[(capacity - 1) / BlockSize + 1];
+    // 只为完整的物理块建索引。环形数组末尾不足一块的样本始终查原始值。
+    private readonly Summary[] _leaves = new Summary[capacity / LeafSize];
+    private readonly Summary[] _groups = new Summary[capacity / GroupSize];
     private int _nextSlot;
-    private struct Block { public int Min, Max; public bool HasGap; }
+    // 极值保存块内偏移和原始 float：读摘要时不用再跳到大数组查数值。
+    private readonly record struct Summary(float Min, float Max, ushort MinAt, ushort MaxAt)
+    {
+        internal const ushort Mixed = ushort.MaxValue, AllGap = ushort.MaxValue - 1;
+        internal static Summary Gap(bool mixed) => new(0, 0, mixed ? Mixed : AllGap, 0);
+    }
     public long End { get; private set; } = origin;
     public SampleWindow Available
     {
@@ -25,15 +32,49 @@ internal sealed class SampleStore(int capacity, long origin = 0)
     {
         int slot = _nextSlot;
         _raw[slot] = value;
-        ref var block = ref _blocks[slot / BlockSize];
-        // 每块保存极值所在的槽位而非仅保存数值，这样画尖峰时还能还原它出现的时间。
-        // 绕回块首就重新统计，不能沿用上一次写到这里时的极值。
-        if (slot % BlockSize == 0) block = new Block { Min = slot, Max = slot };
-        if (!float.IsFinite(value)) block.HasGap = true;
-        else if (value < _raw[block.Min]) block.Min = slot;
-        else if (value > _raw[block.Max]) block.Max = slot;
+        int end = slot + 1;
+        // 只有写完最后一个样本才发布块摘要。在旧摘要被部分覆盖期间，没有合法的时间窗口
+        // 能在同一圈读到整个物理块；查询下面只用单圈内的完整块，因此无需每点更新父块。
+        if (end % LeafSize == 0)
+        {
+            _leaves[end / LeafSize - 1] = SummarizeLeaf(end - LeafSize);
+            if (end % GroupSize == 0) _groups[end / GroupSize - 1] = SummarizeGroup(end - GroupSize);
+        }
         _nextSlot = slot + 1 == capacity ? 0 : slot + 1;
         End++;
+    }
+
+    private Summary SummarizeLeaf(int slot)
+    {
+        var values = _raw.AsSpan(slot, LeafSize);
+        float min = values[0], max = min;
+        bool finite = float.IsFinite(min);
+        ushort lo = 0, hi = 0;
+        for (ushort i = 1; i < values.Length; i++)
+        {
+            float v = values[i];
+            if (float.IsFinite(v) != finite) return Summary.Gap(true);
+            if (v < min) { min = v; lo = i; }
+            if (v > max) { max = v; hi = i; }
+        }
+        return finite ? new(min, max, lo, hi) : Summary.Gap(false);
+    }
+
+    private Summary SummarizeGroup(int slot)
+    {
+        var children = _leaves.AsSpan(slot / LeafSize, GroupSize / LeafSize);
+        var result = children[0];
+        if (result.MinAt == Summary.Mixed) return result;
+        for (int i = 1; i < children.Length; i++)
+        {
+            var child = children[i];
+            if (child.MinAt == Summary.Mixed || (child.MinAt == Summary.AllGap) != (result.MinAt == Summary.AllGap))
+                return Summary.Gap(true);
+            // 严格比较，遇到并列极值保留最早的真实样本；偏移从叶块坐标转成大块坐标。
+            if (child.Min < result.Min) result = result with { Min = child.Min, MinAt = (ushort)(i * LeafSize + child.MinAt) };
+            if (child.Max > result.Max) result = result with { Max = child.Max, MaxAt = (ushort)(i * LeafSize + child.MaxAt) };
+        }
+        return result;
     }
 
     public bool TryRead(long index, out float value)
@@ -80,56 +121,73 @@ internal sealed class SampleStore(int capacity, long origin = 0)
             long i = left + (long)col * length / columns;
             long limit = left + (col + 1L) * length / columns;
             var run = new Run();
+            int slot = Slot(i);
+            // 一列最多跨一次环尾。先切成物理上连续的片段，热循环不再逐点做长整数取模。
             while (i < limit)
             {
-                int slot = Slot(i);
-                // 快速路径：整块恰好落在本列、数组末尾之前，且块内没有缺口，才可用摘要跳过逐点扫描。
-                // 半块直接用摘要可能引入相邻列的尖峰；有缺口时则必须找到断线的确切位置。
-                if (slot % BlockSize == 0 && limit - i >= BlockSize && capacity - slot >= BlockSize
-                    && !_blocks[slot / BlockSize].HasGap)
+                int count = (int)Math.Min(limit - i, capacity - slot);
+                ProjectSpan(slot, slot + count, i - slot, ref run, output, ref breakLine);
+                i += count;
+                slot = 0;
+            }
+            run.Flush(this, output, ref breakLine);
+        }
+    }
+
+    private void ProjectSpan(int slot, int end, long origin, ref Run run, List<TracePoint> output, ref bool breakLine)
+    {
+        while (slot < end)
+        {
+            // 只跳过完全落在本列内的块。全缺口块可一次断线；混合块必须下降一级，
+            // 不能将隔着 NaN 的两个有限值连接，也不能吞掉缺口中间的单点。
+            if (slot % LeafSize == 0 && end - slot >= LeafSize)
+            {
+                int size = LeafSize;
+                Summary block;
+                if (slot % GroupSize == 0 && end - slot >= GroupSize && _groups[slot / GroupSize].MinAt != Summary.Mixed)
+                { size = GroupSize; block = _groups[slot / GroupSize]; }
+                else block = _leaves[slot / LeafSize];
+                if (block.MinAt != Summary.Mixed)
                 {
-                    var block = _blocks[slot / BlockSize];
-                    run.Include(i, _raw[slot]);
-                    run.Include(i + block.Min - slot, _raw[block.Min]);
-                    run.Include(i + block.Max - slot, _raw[block.Max]);
-                    run.Include(i + BlockSize - 1, _raw[slot + BlockSize - 1]);
-                    i += BlockSize;
-                }
-                else
-                {
-                    float v = _raw[slot];
-                    if (float.IsFinite(v)) run.Include(i, v);
-                    else { run.Flush(output, ref breakLine); breakLine = true; }
-                    i++;
+                    long first = origin + slot;
+                    if (block.MinAt == Summary.AllGap) { run.Flush(this, output, ref breakLine); breakLine = true; }
+                    else run.Include(first, first + size - 1, first + block.MinAt, block.Min, first + block.MaxAt, block.Max);
+                    slot += size;
+                    continue;
                 }
             }
-            run.Flush(output, ref breakLine);
+            float value = _raw[slot];
+            long index = origin + slot++;
+            if (float.IsFinite(value)) run.Include(index, index, index, value, index, value);
+            else { run.Flush(this, output, ref breakLine); breakLine = true; }
         }
     }
 
     private struct Run
     {
         private bool _any;
-        private TracePoint _first, _min, _max, _last;
-        public void Include(long i, float v)
+        private long _first, _last;
+        private TracePoint _min, _max;
+
+        // 首末只存序号，到 Flush 才各读一次原始值；不为每个中间块回查首末样本。
+        public void Include(long first, long last, long minAt, float min, long maxAt, float max)
         {
-            var p = new TracePoint(i, v, false);
-            if (!_any) { _first = _min = _max = p; _any = true; }
-            if (v < _min.Value) _min = p;
-            if (v > _max.Value) _max = p;
-            _last = p;
+            if (!_any || min < _min.Value) _min = new(minAt, min, false);
+            if (!_any || max > _max.Value) _max = new(maxAt, max, false);
+            if (!_any) { _first = first; _any = true; }
+            _last = last;
         }
 
-        public void Flush(List<TracePoint> output, ref bool breakLine)
+        public void Flush(SampleStore store, List<TracePoint> output, ref bool breakLine)
         {
             if (!_any) return;
-            output.Add(_first with { StartsSegment = breakLine });
+            output.Add(new(_first, store._raw[store.Slot(_first)], breakLine));
             breakLine = false;
             // 依采样顺序输出并去重。若波峰先于波谷出现，固定按“最小值→最大值”连线就会画反。
             var (early, late) = _min.Index <= _max.Index ? (_min, _max) : (_max, _min);
-            if (early.Index > _first.Index) output.Add(early);
-            if (late.Index > early.Index && late.Index > _first.Index) output.Add(late);
-            if (_last.Index > output[^1].Index) output.Add(_last);
+            if (early.Index > _first) output.Add(early);
+            if (late.Index > early.Index && late.Index > _first) output.Add(late);
+            if (_last > output[^1].Index) output.Add(new(_last, store._raw[store.Slot(_last)], false));
             _any = false;
         }
     }

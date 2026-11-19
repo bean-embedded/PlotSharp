@@ -3,7 +3,8 @@ using PlotSharp.Core;
 
 namespace PlotSharp.Demo.Stress;
 
-internal readonly record struct RecordedFrame(SampleWindow Window, long Recorded, double RecordMs, int PixelWidth, int PixelHeight);
+internal readonly record struct RecordedFrame(SampleWindow Window, long Recorded, double RecordMs, int PixelWidth, int PixelHeight,
+    double? LockedProjectionMs = null, double? GeometryRecordMs = null);
 internal sealed record Distribution(int Count, double P50, double P95, double Max)
 {
     internal static Distribution? Of(IEnumerable<double> values)
@@ -17,11 +18,13 @@ internal sealed record Distribution(int Count, double P50, double P95, double Ma
 
 internal sealed record StressResult(double SamplesPerSecondPerChannel, int CoveredBatches, int OverwrittenBeforeRecord,
     int UnobservedAtEnd, int CoalescedBatches, Distribution? ReadyToRecordMs, Distribution? UiRecordMs,
-    Distribution? UpdateIntervalMs, double LongestWithoutUpdateMs, Distribution? WriteMs, Distribution? DueToReadyMs)
+    Distribution? UpdateIntervalMs, double LongestWithoutUpdateMs, Distribution? WriteMs, Distribution? DueToReadyMs,
+    Distribution? LockedProjectionMs, Distribution? GeometryRecordMs)
 {
     internal static StressResult Measure(Feed feed, IReadOnlyList<RecordedFrame> frames)
     {
         var latency = new List<double>(); var interval = new List<double>(); var cost = new List<double>();
+        var projection = new List<double>(); var geometry = new List<double>();
         int next = 0, usedFrames = 0, overwritten = 0;
         long? previous = null; long lastBoundary = feed.Begin; double longest = 0;
         static double Ms(long first, long last) => Stopwatch.GetElapsedTime(first, last).TotalMilliseconds;
@@ -31,6 +34,8 @@ internal sealed record StressResult(double SamplesPerSecondPerChannel, int Cover
             if (f.Recorded <= feed.Finish)
             {
                 cost.Add(f.RecordMs);
+                if (f.LockedProjectionMs is double p) projection.Add(p);
+                if (f.GeometryRecordMs is double g) geometry.Add(g);
                 if (previous is long t) interval.Add(Ms(t, f.Recorded));
                 longest = Math.Max(longest, Ms(lastBoundary, f.Recorded));
                 previous = lastBoundary = f.Recorded;
@@ -50,6 +55,7 @@ internal sealed record StressResult(double SamplesPerSecondPerChannel, int Cover
         return new((feed.Batches[^1].End - feed.Batches[0].Start) / Stopwatch.GetElapsedTime(feed.Begin, feed.Finish).TotalSeconds,
             latency.Count, overwritten, feed.Batches.Count - next, latency.Count - usedFrames,
             Distribution.Of(latency), Distribution.Of(cost), Distribution.Of(interval), longest,
-            Distribution.Of(feed.Batches.Select(b => Ms(b.Ready, b.Written))), Distribution.Of(feed.Batches.Select(b => Ms(b.Due, b.Ready))));
+            Distribution.Of(feed.Batches.Select(b => Ms(b.Ready, b.Written))), Distribution.Of(feed.Batches.Select(b => Ms(b.Due, b.Ready))),
+            Distribution.Of(projection), Distribution.Of(geometry));
     }
 }
