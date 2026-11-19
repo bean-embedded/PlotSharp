@@ -136,5 +136,13 @@ public sealed class FrozenWaveformGroup : WaveformGroup
     { TriggerIndex = edge; TriggerChannel = channel; FirstChannel = new(stores[0], rate, edge); }
     public long? TriggerIndex { get; }
     public int? TriggerChannel { get; }
+    /// <summary>在选定通道（从 0 起）的不可变快照上量取 A/B；与显示抽稀及通道显隐无关。</summary>
+    public CursorMeasurement Measure(SampleCursors cursors, int channel = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(channel);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(channel, ChannelCount);
+        return CursorMeasurement.Read(Stores[channel], SampleRate, cursors);
+    }
+
     internal FrozenWaveform FirstChannel { get; }
 }

@@ -163,7 +163,7 @@ public sealed class DemoTests
             using var before = window.CaptureRenderedFrame();
             var view = window.GetVisualDescendants().OfType<WaveformView>().Single();
             window.GetVisualDescendants().OfType<CheckBox>().Single(c => Equals(c.Content, "CH2")).IsChecked = false;
-            var picker = window.GetVisualDescendants().OfType<ComboBox>().Single(); picker.SelectedIndex = 1;
+            var picker = window.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "TriggerChannel"); picker.SelectedIndex = 1;
             var arm = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "单次触发 ↑ 1 V"));
             var at = arm.TranslatePoint(new Point(arm.Bounds.Width / 2, arm.Bounds.Height / 2), window)!.Value;
             window.MouseDown(at, MouseButton.Left); window.MouseUp(at, MouseButton.Left);

@@ -36,6 +36,8 @@ public sealed class FrozenWaveform : IWaveformSource
     public long? TriggerIndex { get; }
     public double SampleRate { get; }
     public SampleWindow Available => _store.Available;
+    /// <summary>直接从单通道快照读取 A/B，不从显示折线插值。</summary>
+    public CursorMeasurement Measure(SampleCursors cursors) => CursorMeasurement.Read(_store, SampleRate, cursors);
     public bool TryRead(long index, out float value) => _store.TryRead(index, out value);
     public SampleWindow Project(long? start, int count, int pixelWidth, List<TracePoint> destination)
         => _store.Project(start, count, pixelWidth, destination);

@@ -9,7 +9,7 @@ using PlotSharp.Core;
 
 namespace PlotSharp.Demo;
 
-internal sealed class ScopeWindow : Window
+internal sealed partial class ScopeWindow : Window
 {
     internal const int WindowSize = 8192;
     private readonly SynchronizedWaveformBuffer _live;
@@ -25,13 +25,17 @@ internal sealed class ScopeWindow : Window
     private int _scaleCount = -1;
     private readonly DispatcherTimer _poll = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
     private bool _armed;
-    private readonly ComboBox _trigger = new();
+    private readonly ComboBox _trigger = new() { Name = "TriggerChannel" };
     private readonly Button _detail;
 
     public ScopeWindow(SynchronizedWaveformBuffer input)
     {
         _live = input; _values = new float[input.ChannelCount];
-        _onCursorFrame = _ => { _cursorFramePending = false; RefreshReadout(); };
+        _onCursorFrame = _ =>
+        {
+            _cursorFramePending = false;
+            if (_view.IsCursorMeasurementEnabled) RefreshMeasurement(); else RefreshReadout();
+        };
         Title = "PlotSharp · 四通道同步捕获"; Width = 960; Height = 520; MinWidth = 560; MinHeight = 340;
         var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,Auto") };
         var title = new TextBlock { Text = "PlotSharp   /   四通道波形监视器", FontSize = 22, FontWeight = FontWeight.Medium };
@@ -54,10 +58,13 @@ internal sealed class ScopeWindow : Window
         _trigger.SelectedIndex = 0; channels.Children.Add(_trigger);
         layout.Children.Add(title); Put(commands, 1); Put(channels, 2); Put(_view, 3); Put(footer, 4);
         // 单独预留一行：读数出现、消失或变长时，不让底栏换行挤压绘图区。
-        Put(_cursor, 5); Content = layout;
+        Put(_cursor, 5); Put(_measurement, 5); ConfigureMeasurement(channels); Content = layout;
         _view.PropertyChanged += (_, e) =>
         {
+            if (e.Property == WaveformView.CursorsProperty) QueueCursorFrame();
             if (e.Property != WaveformView.SourceProperty) return;
+            _measureToggle.IsChecked = false;
+            _measureToggle.IsEnabled = _view.Source is FrozenWaveformGroup { Available.Count: > 0 };
             _view.KeepFollowingOnWheelZoom = ReferenceEquals(_view.Source, _live);
             InvalidateReadout();
         };
@@ -72,12 +79,13 @@ internal sealed class ScopeWindow : Window
         _view.PointerMoved += (_, e) =>
         {
             // 鼠标报告率可能远高于屏幕刷新率。只保留最后的位置，不在输入回调里争用采集锁或排版文本。
+            if (_view.IsCursorMeasurementEnabled) return;
             var point = e.GetPosition(_view);
             if (new Rect(_view.Bounds.Size).Contains(point))
             {
                 _cursorX = point.X;
                 // 同一屏幕帧前收到再多移动也只申请一次回调；不再等 40 ms 的状态轮询才显示最新读数。
-                if (!_cursorFramePending) { _cursorFramePending = true; RequestAnimationFrame(_onCursorFrame); }
+                QueueCursorFrame();
             }
             else ClearCursor(); // 拖动时控件捕获了指针，也可能收到边界外的移动。
         };
@@ -107,6 +115,13 @@ internal sealed class ScopeWindow : Window
             var b = new Button { Content = label, Margin = new Thickness(0, 2, 8, 2) };
             b.Click += (_, _) => action(); commands.Children.Add(b); return b;
         }
+    }
+
+    private void QueueCursorFrame()
+    {
+        if (_cursorFramePending) return;
+        _cursorFramePending = true;
+        RequestAnimationFrame(_onCursorFrame);
     }
 
     private void ClearCursor()
