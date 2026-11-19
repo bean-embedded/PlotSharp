@@ -5,10 +5,12 @@ public enum TriggerEdge { Rising, Falling }
 public readonly record struct SingleTrigger(float Level, int Before, int After, TriggerEdge Edge = TriggerEdge.Rising);
 
 /// <summary>固定容量的实时历史。Append 会在返回前复制整批样本，调用方随后可复用自己的缓冲区。</summary>
-public sealed class WaveformBuffer : IWaveformSource
+public sealed class WaveformBuffer : IWaveformUpdateSource
 {
     // 单通道入口复用同一采集引擎；已有调用者不需要改写数据格式和触发配置。
     private readonly SynchronizedWaveformBuffer _group;
+    /// <inheritdoc />
+    public event Action? SamplesAppended { add => _group.SamplesAppended += value; remove => _group.SamplesAppended -= value; }
     public int Capacity => _group.Capacity;
     public double SampleRate => _group.SampleRate;
     public SampleWindow Available => _group.Available;

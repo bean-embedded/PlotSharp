@@ -55,8 +55,10 @@ public abstract class WaveformGroup : IWaveformSource
 }
 
 /// <summary>等间隔同步采集；容量和触发窗口均以“每路的样本数”计，不是交错数组的元素数。</summary>
-public sealed class SynchronizedWaveformBuffer : WaveformGroup
+public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateSource
 {
+    /// <inheritdoc />
+    public event Action? SamplesAppended;
     private SingleTrigger? _armed;
     private int _triggerChannel;
     private float _previous;
@@ -104,6 +106,7 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup
                 }
             }
         }
+        if (!samples.IsEmpty) SamplesAppended?.Invoke();
     }
 
     /// <summary>在指定通道（从 0 起）等待一次边沿。所有通道共用同一个捕获窗口；重新布防会清空上次捕获。</summary>

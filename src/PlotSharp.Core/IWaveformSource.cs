@@ -25,3 +25,11 @@ public interface IWaveformSource
     /// <param name="destination">由调用者持有的点列表；按采样时间排序，并标出断线位置。</param>
     SampleWindow Project(long? start, int count, int pixelWidth, List<TracePoint> destination);
 }
+
+/// <summary>可选的实时源通知。已有只实现 IWaveformSource 的数据源仍可由控件轮询。</summary>
+public interface IWaveformUpdateSource : IWaveformSource
+{
+    /// <summary>非空批次提交、释放采集锁后，在写入线程同步通知。仅用来唤醒读者，不携带样本或保证通知顺序；
+    /// 处理器应快速返回，不阻塞、不抛异常，不从这里直接访问 UI 控件。</summary>
+    event Action? SamplesAppended;
+}

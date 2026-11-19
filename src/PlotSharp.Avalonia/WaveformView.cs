@@ -41,7 +41,9 @@ public sealed class WaveformView : Control
         Trigger = new(Brush.Parse("#72C9B4"), 1, DashStyle.Dash);
     private List<TracePoint>[] _traces = [];
     private List<TracePoint>?[] _visible = [];
-    // 波形失效检查跟随渲染优先级，而非等输入队列空闲；计时器仍只在有新数据时请求重绘。
+    private RedrawSubscription? _subscription;
+    private bool _attached;
+    // 仅为不支持批次通知的外部数据源保留原有轮询。内置实时源按批唤醒，内置快照无需计时器。
     private readonly DispatcherTimer _refresh = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
     private int _count = 8192;
     private long? _left;
@@ -56,7 +58,7 @@ public sealed class WaveformView : Control
     public WaveformView()
     {
         ClipToBounds = true;
-        // 定时检查有没有新样本，而不是每次 Append 都投递 UI 事件。一帧可显示多批数据。
+        // 即使走兼容路径，也只在数据发生变化时请求绘制。
         _refresh.Tick += (_, _) =>
         {
             if (Source is { } s && s.Available.End != _renderedEnd) RequestDataRedraw();
@@ -70,9 +72,21 @@ public sealed class WaveformView : Control
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    { base.OnAttachedToVisualTree(e); _refresh.Start(); }
+    { base.OnAttachedToVisualTree(e); _attached = true; ConfigureRefresh(); }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    { _refresh.Stop(); base.OnDetachedFromVisualTree(e); }
+    { _attached = false; ConfigureRefresh(); base.OnDetachedFromVisualTree(e); }
+
+    private void ConfigureRefresh()
+    {
+        _refresh.Stop();
+        _subscription?.Dispose();
+        _subscription = null;
+        if (!_attached) return;
+        if (Source is IWaveformUpdateSource live)
+            _subscription = new(live, static action => Dispatcher.UIThread.Post(action, DispatcherPriority.Render), RequestDataRedraw);
+        else if (Source is not (null or FrozenWaveform or FrozenWaveformGroup)) _refresh.Start();
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -85,6 +99,7 @@ public sealed class WaveformView : Control
                 _traces = Enumerable.Range(0, channels).Select(_ => new List<TracePoint>(4096)).ToArray();
                 _visible = [.. _traces];
             }
+            ConfigureRefresh();
             _renderedEnd = -1; VisibleWindow = default; _left = null; InvalidateVisual();
         }
     }
@@ -137,6 +152,7 @@ public sealed class WaveformView : Control
 
     public override void Render(DrawingContext context)
     {
+        _subscription?.BeginRender();
         if (RenderBegin.Enabled) RenderBegin.Record(Stopwatch.GetTimestamp());
         base.Render(context);
         var size = Bounds.Size;
@@ -157,7 +173,7 @@ public sealed class WaveformView : Control
         var width = Math.Max(1, (int)Math.Ceiling(size.Width * scale));
         // 先记录尾序号再查询：若两步之间发生写入，下次检查至多多画一帧。
         // 若在查询之后才记序号，就可能把刚写入但尚未画出的数据误认为已经显示。
-        _renderedEnd = source.Available.End;
+        if (_refresh.IsEnabled) _renderedEnd = source.Available.End;
         var w = VisibleWindow = source is WaveformGroup group
             ? group.ProjectChannels(_left, _count, width, _visible)
             : source.Project(_left, _count, width, _traces[0]);
