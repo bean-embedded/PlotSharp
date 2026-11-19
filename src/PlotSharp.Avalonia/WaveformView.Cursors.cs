@@ -26,9 +26,9 @@ public sealed partial class WaveformView
     private Handle? _movingCursor;
     private double _grabOffset;
     private const double HitRadius = 6, TagWidth = 18, TagHeight = 18;
-    private static readonly Pen CursorA = new(Brush.Parse("#FFD36B"), 1, DashStyle.Dash);
-    // B 用有实际长度的长划线：细点线可能只留下标签，长划线也便于与 A 的短划线区分。
-    private static readonly Pen CursorB = new(Brush.Parse("#73DDEB"), 1, new DashStyle([6, 3], 0));
+    // 两根测量线只区分颜色；统一创建画笔，避免线宽、划长或间距各自变化。
+    private static Pen CursorPen(string color) => new(Brush.Parse(color), 1, DashStyle.Dash);
+    private static readonly Pen CursorA = CursorPen("#FFD36B"), CursorB = CursorPen("#73DDEB");
     private FormattedText? _labelA, _labelB;
     private static FormattedText Label(string text) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
         Typeface.Default, 12, Brushes.Black);

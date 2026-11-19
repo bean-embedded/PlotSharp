@@ -42,14 +42,15 @@ public sealed class CursorInteractionTests
                 int ax = (int)At(20).X, bx = (int)At(40).X;
                 Assert.True(Green(ax + 6, 2) > 150); Assert.True(Green(bx + 6, pixels.Size.Height - 3) > 150);
 
-                // 标签和线身分开绘制；在上、中、下各检查一段线身，与旁边的网格/波形作对照。
-                foreach (var (name, x) in new[] { ("A", ax), ("B", bx) })
+                // 在上、中、下三处逐行比对线段和空隙；只数亮点会把不同节距的虚线误判为一致。
+                bool HasInk(int x, int y) => Math.Max(Green(x - 1, y), Green(x, y)) > Green(x + 3, y) + 50;
                 foreach (int quarter in new[] { 1, 2, 3 })
                 {
-                    int start = pixels.Size.Height * quarter / 4;
-                    int lit = Enumerable.Range(start, 16).Count(y =>
-                        Math.Max(Green(x - 1, y), Green(x, y)) > Green(x + 3, y) + 50);
-                    Assert.True(lit >= 4, $"{name} cursor line: only {lit}/16 rows visible at y={start}");
+                    var rows = Enumerable.Range(pixels.Size.Height * quarter / 4, 16);
+                    var a = rows.Select(y => HasInk(ax, y)).ToArray();
+                    var b = rows.Select(y => HasInk(bx, y)).ToArray();
+                    Assert.InRange(a.Count(lit => lit), 4, 12); // 同时防止两条线都消失或都变成实线。
+                    Assert.Equal(a, b);
                 }
             }
             window.MouseWheel(At(20), new Vector(0, 2), RawInputModifiers.None); Draw();
