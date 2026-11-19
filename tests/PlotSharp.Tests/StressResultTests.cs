@@ -40,6 +40,18 @@ public sealed class StressResultTests
     }
 
     [Fact]
+    public void RequestsDoNotInventWaitForPiggybackedOrLayoutDrivenBatches()
+    {
+        var feed = new Feed(T(0), T(100), [Block(0, 5), Block(10, 20), Block(20, 45), Block(30, 85)]);
+        var r = StressResult.Measure(feed, [Frame(0, 20, 30) with { Requested = T(15), RenderBegin = T(24) },
+            Frame(0, 30, 60), Frame(0, 40, 110) with { Requested = T(90), RenderBegin = T(105) }]);
+        Assert.Equal(1, r.CoveredAfterRequest);
+        Assert.Equal(1, r.CoveredWithoutRequest);
+        Assert.Equal(new Distribution(2, 4, 9, 9), r.WrittenToRequestMs);
+        Assert.Equal(new Distribution(1, 9, 9, 9), r.RequestToRenderMs); // 末批可计批延迟，不是稳态帧。
+    }
+
+    [Fact]
     public void PartialOrExpiredBatchIsNotCountedAsVisibleAndUnseenTailIsSeparate()
     {
         var feed = new Feed(T(0), T(100), [Block(0, 1), Block(10, 20), Block(20, 40), Block(30, 60)]);

@@ -26,6 +26,9 @@ public sealed class WaveformView : Control
     static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty);
 
     private static readonly Meter Meter = new("PlotSharp.Avalonia");
+    // 时间线探针只在有监听器时读 Stopwatch；两个时间戳都取在 UI 线程，单位是 Stopwatch 原始 tick。
+    private static readonly Histogram<long> DataRedraw = Meter.CreateHistogram<long>("plotsharp.refresh.request.timestamp", "ticks");
+    private static readonly Histogram<long> RenderBegin = Meter.CreateHistogram<long>("plotsharp.render.begin.timestamp", "ticks");
     private static readonly Histogram<double> GeometryTime = Meter.CreateHistogram<double>("plotsharp.geometry.record", "ms");
     private static readonly IBrush BackgroundBrush = Brush.Parse("#10191F");
     private static readonly IBrush[] Palette = [Brush.Parse("#FFCF63"), Brush.Parse("#60DACE"), Brush.Parse("#DF95E8"), Brush.Parse("#7BA9FF")];
@@ -56,8 +59,14 @@ public sealed class WaveformView : Control
         // 定时检查有没有新样本，而不是每次 Append 都投递 UI 事件。一帧可显示多批数据。
         _refresh.Tick += (_, _) =>
         {
-            if (Source is { } s && s.Available.End != _renderedEnd) InvalidateVisual();
+            if (Source is { } s && s.Available.End != _renderedEnd) RequestDataRedraw();
         };
+    }
+
+    private void RequestDataRedraw()
+    {
+        if (DataRedraw.Enabled) DataRedraw.Record(Stopwatch.GetTimestamp());
+        InvalidateVisual();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -128,6 +137,7 @@ public sealed class WaveformView : Control
 
     public override void Render(DrawingContext context)
     {
+        if (RenderBegin.Enabled) RenderBegin.Record(Stopwatch.GetTimestamp());
         base.Render(context);
         var size = Bounds.Size;
         context.DrawRectangle(BackgroundBrush, null, new Rect(size));

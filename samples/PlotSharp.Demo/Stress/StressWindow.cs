@@ -62,27 +62,37 @@ internal sealed class StressWindow : Window
         var frames = new List<RecordedFrame>(_options.Seconds * StressFeed.BatchesPerSecond + 4);
         long lastEnd = _view.VisibleWindow.End;
         double? projection = null, geometryMs = null;
+        long? pendingRequest = null, requested = null, renderBegin = null;
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, l) =>
         {
             if ((instrument.Meter.Name, instrument.Name) is ("Avalonia.Diagnostic.Meter", "avalonia.ui.render.time")
-                or ("PlotSharp.Core", "plotsharp.project.locked") or ("PlotSharp.Avalonia", "plotsharp.geometry.record"))
+                or ("PlotSharp.Core", "plotsharp.project.locked") or ("PlotSharp.Avalonia", "plotsharp.geometry.record"
+                    or "plotsharp.refresh.request.timestamp" or "plotsharp.render.begin.timestamp"))
                 l.EnableMeasurementEvents(instrument);
         };
+        listener.SetMeasurementEventCallback<long>((instrument, tick, _, _) =>
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) return;
+            // 同一绘图区在一次 Render 前可能收到多个失效请求，只认第一个；布局导致的帧不伪造请求。
+            if (instrument.Name == "plotsharp.refresh.request.timestamp") pendingRequest ??= tick;
+            else { requested = pendingRequest; pendingRequest = null; renderBegin = tick; }
+        });
         listener.SetMeasurementEventCallback<double>((instrument, recordMs, _, _) =>
         {
             // 压测进程只有一个绘图区。两个阶段在同一次 UI Render 内同步报告，随后随 Avalonia 记录一起取走。
             if (!Dispatcher.UIThread.CheckAccess()) return;
             if (instrument.Name == "plotsharp.project.locked") { projection = recordMs; return; }
             if (instrument.Name == "plotsharp.geometry.record") { geometryMs = recordMs; return; }
-            var stages = (projection, geometryMs);
+            var stages = (projection, geometryMs, requested, renderBegin);
+            requested = renderBegin = null;
             projection = geometryMs = null;
             // 只旁听 UI 绘制记录完成。状态栏刷新不算数据帧，也不为测量主动请求重绘。
             var w = _view.VisibleWindow;
             if (w.End == lastEnd) return;
             lastEnd = w.End;
             frames.Add(new(w, Stopwatch.GetTimestamp(), recordMs, (int)Math.Ceiling(_view.Bounds.Width * RenderScaling),
-                (int)Math.Ceiling(_view.Bounds.Height * RenderScaling), stages.projection, stages.geometryMs));
+                (int)Math.Ceiling(_view.Bounds.Height * RenderScaling), stages.projection, stages.geometryMs, stages.requested, stages.renderBegin));
         });
         listener.Start();
         int[] gcStart = [GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)];
@@ -106,7 +116,7 @@ internal sealed class StressWindow : Window
         using var process = Process.GetCurrentProcess();
         var report = new
         {
-            schema = 2, fixed1080p, gcCollectionsByGeneration = collections, processLifetimePeakWorkingSetBytes = process.PeakWorkingSet64, measuredUtc = DateTimeOffset.UtcNow, runtime = RuntimeInformation.FrameworkDescription,
+            schema = 3, processId = Environment.ProcessId, fixed1080p, gcCollectionsByGeneration = collections, processLifetimePeakWorkingSetBytes = process.PeakWorkingSet64, measuredUtc = DateTimeOffset.UtcNow, runtime = RuntimeInformation.FrameworkDescription,
             os = RuntimeInformation.OSDescription, architecture = RuntimeInformation.ProcessArchitecture.ToString(),
             requestedSeconds = _options.Seconds, channels = ScopeSignal.Channels, targetRate = StressFeed.Rate,
             capacityPerChannel = StressFeed.Capacity, batchSizePerChannel = StressFeed.BatchSize, plotPixels = pixels,
