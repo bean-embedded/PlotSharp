@@ -11,7 +11,7 @@ using PlotSharp.Core;
 namespace PlotSharp.Avalonia;
 
 /// <summary>共享时间轴的等间隔波形控件。Source 可在 XAML 中绑定；视口操作在 UI 线程执行，采集线程只写数据源。</summary>
-public sealed class WaveformView : Control
+public sealed partial class WaveformView : Control
 {
     public static readonly StyledProperty<IWaveformSource?> SourceProperty =
         AvaloniaProperty.Register<WaveformView, IWaveformSource?>(nameof(Source));
@@ -52,6 +52,7 @@ public sealed class WaveformView : Control
     private int _count = 8192;
     private long? _left;
     private long _renderedEnd = -1;
+    private IPointer? _dragPointer;
     private double? _dragX;
     private long _dragStart;
     private double _yMin = -1, _yMax = 2;
@@ -103,9 +104,11 @@ public sealed class WaveformView : Control
                 _traces = Enumerable.Range(0, channels).Select(_ => new List<TracePoint>(4096)).ToArray();
                 _visible = [.. _traces];
             }
+            ResetMeasurement();
             ConfigureRefresh();
             _renderedEnd = -1; VisibleWindow = default; _left = null; InvalidateVisual();
         }
+        else if (change.Property == IsCursorMeasurementEnabledProperty && !IsCursorMeasurementEnabled) ResetMeasurement();
     }
 
     /// <summary>按样本数设置横向视口。start 为 null 时跟随尾部；给定序号只是定位历史，并不会冻结数据。</summary>
@@ -197,6 +200,7 @@ public sealed class WaveformView : Control
             if (_visible[c] is { } points && points.Count != 0)
                 DrawChannel(context, points, _pens[c % _pens.Length], w, width, size);
         if (measureGeometry) GeometryTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
+        if (Cursors != default) DrawCursors(context);
     }
 
     private void DrawChannel(DrawingContext context, List<TracePoint> points, Pen pen, SampleWindow w, int width, Size size)
@@ -275,20 +279,35 @@ public sealed class WaveformView : Control
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || VisibleWindow.Count == 0) return;
-        _dragX = e.GetPosition(this).X; _dragStart = VisibleWindow.Start;
+        if (_dragPointer is not null) return;
+        var point = e.GetPosition(this);
+        if (!BeginCursorDrag(point)) { _dragX = point.X; _dragStart = VisibleWindow.Start; }
+        _dragPointer = e.Pointer;
         e.Pointer.Capture(this); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_dragX is double x) SetWindow(_dragStart + (long)Math.Round((x - e.GetPosition(this).X)
+        if (e.Pointer != _dragPointer) return;
+        if (_movingCursor is { } cursor) MoveCursor(cursor, e.GetPosition(this).X + _grabOffset);
+        else if (_dragX is double x) SetWindow(_dragStart + (long)Math.Round((x - e.GetPosition(this).X)
             * Math.Max(1, VisibleWindow.Count - 1) / Math.Max(1, Bounds.Width)), _count);
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_dragX.HasValue) { _dragX = null; e.Pointer.Capture(null); }
+        if (e.Pointer == _dragPointer && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) EndDrag();
     }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { _dragX = null; base.OnPointerCaptureLost(e); }
+    {
+        if (e.Pointer == _dragPointer) { _dragPointer = null; _dragX = null; _movingCursor = null; }
+        base.OnPointerCaptureLost(e);
+    }
+
+    private void EndDrag()
+    {
+        var pointer = _dragPointer;
+        _dragPointer = null; _dragX = null; _movingCursor = null;
+        if (pointer?.Captured == this) pointer.Capture(null);
+    }
 }

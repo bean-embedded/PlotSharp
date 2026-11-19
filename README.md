@@ -17,6 +17,9 @@ dotnet run --project samples/PlotSharp.Demo -c Release
 3. 点 **放大触发点**，可见连续的 17 个原始点。鼠标移到中心点可读该序号上所有可见通道的电压。冻结或拖到历史后，滚轮以鼠标下的样本为锚点；在实时跟随中，滚轮只改变时基，最新样本仍在右端。左键拖动平移；**全览**查看当前记录，**实时跟随**回到采集尾部。
 4. 切到 **实时跟随**，在下拉框选择 CH2，取消勾选 CH2 再点单次触发：即使不显示这一路，它仍可触发四路捕获。重新勾选即可检查当时的方波边沿。
 5. 也可以手动点 **冻结** 保存当前保留的历史（Demo 约 4 秒）。
+6. **A/B 双游标**：冻结或单次触发完成后勾选工具，在图上依次点击放置 A、B；拖线微调，空白处拖动仍是平移。两线重合时拖顶部 A 或底部 B 标签分开。滚轮缩放、全览和切换**测量通道**不会改变游标指向的样本；取消勾选再打开可重新放置，切回实时会清空。
+
+读数来自所选通道的**原始样本**，不是显示折线：`Δt = (B序号 − A序号) / 采样率`，`ΔV = B电压 − A电压`。例如在 20 kSa/s 下，B 比 A 晚 20 点应显示 **1.000 ms**。`1/|Δt|` 只有在两点相隔一个完整周期时才代表信号频率；重合时显示 `—`。通道缺样时保留时间差，缺失电压和电压差显示 `—`。
 
 ![同一次冻结记录放大到 17 个原始采样点](docs/images/detail.png)
 
@@ -43,6 +46,8 @@ group.ArmSingle(channel: 1, new SingleTrigger(Level: 1f, Before: 4096, After: 40
 ```
 
 `SynchronizedWaveformBuffer` 在 `PlotSharp.Core`，`WaveformView` 在 `PlotSharp.Avalonia`。实时和冻结数据都可用 `TryReadFrame` 在同一序号上读取全部原始值。`NaN` 表示该路缺样，其他路照常绘制；上位机不会自行推断设备丢包。`SetChannelVisible` 只切换显示，不影响采集和触发。只有一路信号时仍可使用 `WaveformBuffer.Append` 和原来的 `ArmSingle`。
+
+在 UI 线程给 `view.Source` 设置快照，再设置 `view.IsCursorMeasurementEnabled = true` 即可启用双游标。监听或绑定只读的 `view.Cursors` 属性；在多通道快照调用 `snapshot.Measure(view.Cursors, channel: 0)`，单通道快照调用 `snapshot.Measure(view.Cursors)`。不需要停止后台采集。
 
 ## 实现与边界
 
