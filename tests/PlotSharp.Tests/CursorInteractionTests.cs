@@ -98,7 +98,7 @@ public sealed class CursorInteractionTests
             }
             Assert.False(toggle.IsEnabled);
             Command("冻结"); Assert.True(toggle.IsEnabled);
-            Command("单次触发 ↑ 1 V"); Assert.False(toggle.IsEnabled);
+            Command("单次触发"); Assert.False(toggle.IsEnabled);
             var block = new float[4096 * 2]; block[0] = 2; block[40] = 3; block[41] = float.NaN;
             live.AppendInterleaved(block);
             // 与真实 Demo 一样，由 UI 定时器接管新捕获；不直接往控件塞测试快照。

@@ -27,7 +27,11 @@ public sealed partial class WaveformView : Control
         AvaloniaProperty.Register<WaveformView, bool>(nameof(BatchSampleMarkers));
     /// <summary>放大时将分开的采样圆点按通道合并提交。可缩短某些设备的起步尖峰，但日常帧不一定更快，默认关闭。</summary>
     public bool BatchSampleMarkers { get => GetValue(BatchSampleMarkersProperty); set => SetValue(BatchSampleMarkersProperty, value); }
-    static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty, BatchSampleMarkersProperty);
+    public static readonly StyledProperty<float?> LiveTriggerLevelProperty =
+        AvaloniaProperty.Register<WaveformView, float?>(nameof(LiveTriggerLevel));
+    /// <summary>实时源的触发电平参考线；null 表示隐藏。内置快照显示捕获时的电平，与当前设置无关。</summary>
+    public float? LiveTriggerLevel { get => GetValue(LiveTriggerLevelProperty); set => SetValue(LiveTriggerLevelProperty, value); }
+    static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty, BatchSampleMarkersProperty, LiveTriggerLevelProperty);
 
     private static readonly Meter Meter = new("PlotSharp.Avalonia");
     // 时间线探针只在有监听器时读 Stopwatch；两个时间戳都取在 UI 线程，单位是 Stopwatch 原始 tick。
@@ -43,6 +47,7 @@ public sealed partial class WaveformView : Control
     }
     private static readonly Pen Grid = new(Brush.Parse("#25343D")), Axis = new(Brush.Parse("#42555E")),
         Trigger = new(Brush.Parse("#72C9B4"), 1, DashStyle.Dash);
+    private FormattedText? _triggerLabel;
     private List<TracePoint>[] _traces = [];
     private List<TracePoint>?[] _visible = [];
     private RedrawSubscription? _subscription;
@@ -185,10 +190,7 @@ public sealed partial class WaveformView : Control
             ? group.ProjectChannels(_left, _count, width, _visible)
             : source.Project(_left, _count, width, _traces[0]);
         if (w.Count == 0) return;
-        double X(long i) => (i - w.Start) * size.Width / Math.Max(1, w.Count - 1);
-        long? trigger = source switch { FrozenWaveform f => f.TriggerIndex, FrozenWaveformGroup g => g.TriggerIndex, _ => null };
-        if (trigger is long edge && edge >= w.Start && edge < w.End)
-            context.DrawLine(Trigger, new(X(edge), 0), new(X(edge), size.Height));
+        DrawTriggerGuides(context, source, w, size);
         if (scale != _penScale)
         {
             _penScale = scale;
@@ -201,6 +203,32 @@ public sealed partial class WaveformView : Control
                 DrawChannel(context, points, _pens[c % _pens.Length], w, width, size);
         if (measureGeometry) GeometryTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
         if (Cursors != default) DrawCursors(context);
+    }
+
+    private void DrawTriggerGuides(DrawingContext context, IWaveformSource source, SampleWindow window, Size size)
+    {
+        // 实时线仅预览设置；单次捕获只认自身的阈值，手动冻结不应沿用下一次的触发设置。
+        (long? index, float? level) = source switch
+        {
+            FrozenWaveform f => (f.TriggerIndex, f.TriggerSettings?.Level),
+            FrozenWaveformGroup g => (g.TriggerIndex, g.TriggerSettings?.Level),
+            _ => (null, LiveTriggerLevel)
+        };
+        if (index is long edge && edge >= window.Start && edge < window.End)
+        {
+            double x = (edge - window.Start) * size.Width / Math.Max(1, window.Count - 1);
+            context.DrawLine(Trigger, new(x, 0), new(x, size.Height));
+        }
+        // 超出纵轴时不把线吸到屏幕边缘，以免把边界电压误读成阈值。
+        if (level is not float v || !(v >= _yMin && v <= _yMax)) return;
+        double y = (_yMax - v) / (_yMax - _yMin) * size.Height;
+        const double tagSize = 16;
+        var tag = new Rect(Math.Max(0, size.Width - tagSize), Math.Clamp(y - tagSize / 2, 0, Math.Max(0, size.Height - tagSize)),
+            tagSize, tagSize);
+        context.DrawLine(Trigger, new(0, y), new(tag.X, y));
+        context.DrawRectangle(Trigger.Brush, null, tag);
+        var label = _triggerLabel ??= Label("T");
+        context.DrawText(label, new(tag.Center.X - label.Width / 2, tag.Center.Y - label.Height / 2));
     }
 
     private void DrawChannel(DrawingContext context, List<TracePoint> points, Pen pen, SampleWindow w, int width, Size size)

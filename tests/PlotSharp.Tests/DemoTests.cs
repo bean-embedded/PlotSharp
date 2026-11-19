@@ -152,29 +152,69 @@ public sealed class DemoTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task HiddenSecondChannelCanTriggerWithAFlatFirstChannel()
+    [AvaloniaTheory]
+    [InlineData(TriggerEdge.Rising, 1.5f, 2f, "上升沿")]
+    [InlineData(TriggerEdge.Falling, 0.5f, 0.25f, "下降沿")]
+    public async Task HiddenSecondChannelHonorsSelectedEdgeAndThreshold(TriggerEdge edge, float level, float sample, string label)
     {
         var live = new SynchronizedWaveformBuffer(4, 8192, 20000);
-        var window = new ScopeWindow(live);
+        var window = new ScopeWindow(live) { Width = 560 };
         try
         {
             window.Show(); live.AppendInterleaved(new float[4 * 4096]);
-            using var before = window.CaptureRenderedFrame();
+            Draw();
             var view = window.GetVisualDescendants().OfType<WaveformView>().Single();
+            T Find<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+            var picker = Find<ComboBox>("TriggerChannel"); picker.SelectedIndex = 1;
+            var edgePicker = Find<ComboBox>("TriggerEdge"); edgePicker.SelectedIndex = edge == TriggerEdge.Rising ? 0 : 1;
+            var levelInput = Find<TextBox>("TriggerLevel");
+            var status = Find<TextBlock>("ScopeStatus");
+            var arm = Button("单次触发");
+            foreach (string invalid in new[] { "", "NaN", "1e50", "1x" })
+            {
+                levelInput.Text = invalid;
+                Assert.False(arm.IsEnabled); Assert.Null(view.LiveTriggerLevel);
+            }
+            levelInput.Text = $"{level:G}"; Draw();
+            Assert.True(arm.IsEnabled); Assert.Equal(level, view.LiveTriggerLevel);
+            Click(arm);
+            Assert.False(arm.IsEnabled); Assert.False(picker.IsEnabled); Assert.False(edgePicker.IsEnabled); Assert.False(levelInput.IsEnabled);
+            Assert.Contains($"等待 CH2 {label}", status.Text);
             window.GetVisualDescendants().OfType<CheckBox>().Single(c => Equals(c.Content, "CH2")).IsChecked = false;
-            var picker = window.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "TriggerChannel"); picker.SelectedIndex = 1;
-            var arm = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "单次触发 ↑ 1 V"));
-            var at = arm.TranslatePoint(new Point(arm.Bounds.Width / 2, arm.Bounds.Height / 2), window)!.Value;
-            window.MouseDown(at, MouseButton.Left); window.MouseUp(at, MouseButton.Left);
-            Assert.False(picker.IsEnabled);
-            var block = new float[4 * 4096]; block[1] = 1.5f; live.AppendInterleaved(block);
+
+            // 0→1.25 V：对上升沿用例低于 1.5 V，对下降沿用例方向相反；两种情况下都不能捕获。
+            Append(1.25f); Assert.Null(live.Capture);
+            Append(sample);
             var timer = Stopwatch.StartNew();
             while (view.Source is not FrozenWaveformGroup && timer.Elapsed < TimeSpan.FromSeconds(4))
                 await Task.Delay(20, TestContext.Current.CancellationToken);
             var frozen = Assert.IsType<FrozenWaveformGroup>(view.Source);
-            Assert.Equal(1, frozen.TriggerChannel); Assert.Equal(4096, frozen.TriggerIndex);
-            Assert.False(view.IsChannelVisible(1)); Assert.True(picker.IsEnabled);
+            Assert.Equal(1, frozen.TriggerChannel); Assert.Equal(8192, frozen.TriggerIndex);
+            Assert.Equal(new SingleTrigger(level, 4096, 4095, edge), frozen.TriggerSettings);
+            Assert.False(view.IsChannelVisible(1)); Assert.True(picker.IsEnabled); Assert.True(levelInput.IsEnabled);
+            Assert.Contains($"CH2 {label}已触发 · 阈值 {level:G} V", status.Text);
+
+            string? captureStatus = status.Text;
+            levelInput.Text = "0"; edgePicker.SelectedIndex = 1 - edgePicker.SelectedIndex;
+            Assert.Equal(captureStatus, status.Text); Assert.Same(frozen, view.Source);
+            Click(arm); Draw(); Assert.False(levelInput.IsEnabled);
+            Click(Button("实时跟随"));
+            Assert.Same(live, view.Source); Assert.True(levelInput.IsEnabled); Assert.Null(live.Capture);
+
+            void Append(float value)
+            {
+                var frames = new float[4 * 4096];
+                for (int i = 1; i < frames.Length; i += 4) frames[i] = value;
+                live.AppendInterleaved(frames);
+            }
+            void Draw() { using var frame = window.CaptureRenderedFrame(); }
+            Button Button(string text) => window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, text));
+            void Click(Button b)
+            {
+                Assert.True(b.IsEnabled);
+                var at = b.TranslatePoint(new Point(b.Bounds.Width / 2, b.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(at, MouseButton.Left); window.MouseUp(at, MouseButton.Left);
+            }
         }
         finally { window.Close(); }
     }
@@ -215,7 +255,7 @@ public sealed class DemoTests
             {
                 var block = new float[count * 4]; PlotSharp.Samples.ScopeSignal.Fill(block, start, rate); return block;
             }
-            buffer.AppendInterleaved(Signal(0, rate)); Render(); Click("单次触发 ↑ 1 V");
+            buffer.AppendInterleaved(Signal(0, rate)); Render(); Click("单次触发");
             buffer.AppendInterleaved(Signal(rate, 6000));
             var wait = Stopwatch.StartNew();
             while (view.Source is not FrozenWaveformGroup && wait.Elapsed < TimeSpan.FromSeconds(4))

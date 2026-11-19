@@ -101,7 +101,7 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
                 {
                     // 例如边沿 #100、Before=2、After=1：在收到 #101 时复制所有通道的 #98..#101。
                     // 必须在继续处理本批的下一帧之前复制，否则超长批次可能先覆盖前触发历史。
-                    _capture = Snapshot(new(edge - t.Before, t.Before + 1 + t.After), edge, _triggerChannel);
+                    _capture = Snapshot(new(edge - t.Before, t.Before + 1 + t.After), edge, _triggerChannel, t);
                     _armed = null; _edgeIndex = null;
                 }
             }
@@ -124,18 +124,26 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
         }
     }
     public void CancelSingle() { lock (Gate) { _armed = null; _edgeIndex = null; _capture = null; } }
-    public FrozenWaveformGroup Freeze() { lock (Gate) return Snapshot(Stores[0].Available, null, null); }
-    private FrozenWaveformGroup Snapshot(SampleWindow window, long? edge, int? channel) =>
-        new(Array.ConvertAll(Stores, s => s.Copy(window)), SampleRate, edge, channel);
+    public FrozenWaveformGroup Freeze() { lock (Gate) return Snapshot(Stores[0].Available, null, null, null); }
+    private FrozenWaveformGroup Snapshot(SampleWindow window, long? edge, int? channel, SingleTrigger? settings) =>
+        new(Array.ConvertAll(Stores, s => s.Copy(window)), SampleRate, edge, channel, settings);
 }
 
-/// <summary>各通道独立拥有同一窗口的原始数据；手动冻结没有触发通道和触发序号。</summary>
+/// <summary>各通道独立拥有同一窗口的原始数据；手动冻结没有触发信息。</summary>
 public sealed class FrozenWaveformGroup : WaveformGroup
 {
-    internal FrozenWaveformGroup(SampleStore[] stores, double rate, long? edge, int? channel) : base(stores, rate)
-    { TriggerIndex = edge; TriggerChannel = channel; FirstChannel = new(stores[0], rate, edge); }
+    internal FrozenWaveformGroup(SampleStore[] stores, double rate, long? edge, int? channel, SingleTrigger? settings)
+        : base(stores, rate)
+    {
+        TriggerIndex = edge;
+        TriggerChannel = channel;
+        TriggerSettings = settings;
+        FirstChannel = new(stores[0], rate, edge, settings);
+    }
     public long? TriggerIndex { get; }
     public int? TriggerChannel { get; }
+    /// <summary>捕获这份快照时使用的触发配置，不随采集端重新布防而改变。手动冻结时为 null。</summary>
+    public SingleTrigger? TriggerSettings { get; }
     /// <summary>在选定通道（从 0 起）的不可变快照上量取 A/B；与显示抽稀及通道显隐无关。</summary>
     public CursorMeasurement Measure(SampleCursors cursors, int channel = 0)
     {

@@ -13,10 +13,10 @@ dotnet run --project samples/PlotSharp.Demo -c Release
 ```
 
 1. Demo 每路标称 20 kSa/s，CH1 每两秒注入一个 1.80 V 的单采样尖峰；这是桌面定时器模拟，不是硬实时采集。
-2. 默认触发源是 CH1，点 **单次触发 ↑ 1 V**。达到阈值并收齐触发后的数据时自动冻结。画面含 4096 个触发前样本、触发点本身和 4095 个触发后样本。后台仍在采集。
+2. 在触发行选择**触发源、边沿、阈值 (V)**，默认是 `CH1 / 上升沿 / 1 V`。点 **单次触发**，跨过阈值并收齐后自动冻结。画面含 4096 个触发前样本、触发点本身和 4095 个触发后样本。等待期间设置锁定，点 **实时跟随** 可取消等待。
 3. 点 **放大触发点**，可见连续的 17 个原始点。鼠标移到中心点可读该序号上所有可见通道的电压。冻结或拖到历史后，滚轮以鼠标下的样本为锚点；在实时跟随中，滚轮只改变时基，最新样本仍在右端。左键拖动平移；**全览**查看当前记录，**实时跟随**回到采集尾部。
-4. 切到 **实时跟随**，在下拉框选择 CH2，取消勾选 CH2 再点单次触发：即使不显示这一路，它仍可触发四路捕获。重新勾选即可检查当时的方波边沿。
-5. 也可以手动点 **冻结** 保存当前保留的历史（Demo 约 4 秒）。
+4. 可用 `CH2 / 下降沿 / 0.5 V` 验证：应抓住 CH2 方波从约 1.22 V 降到 −0.25 V 的边沿。带 **T** 的横虚线表示阈值，竖虚线标出第一个满足条件的样本，不是两点插值出的时刻。捕获后修改设置只影响下一次触发，旧记录的阈值和边沿不变。即使隐藏 CH2，它仍可触发四路捕获。
+5. 也可以手动点 **冻结** 保存当前保留的历史（Demo 约 4 秒）。手动冻结不显示触发线。实时状态下可预览阈值；输入无效时不能布防，阈值超出纵轴范围时不会在边缘画出假读数。
 6. **A/B 双游标**：冻结或单次触发完成后勾选工具，在图上依次点击放置 A、B；拖线微调，空白处拖动仍是平移。两线重合时拖顶部 A 或底部 B 标签分开。滚轮缩放、全览和切换**测量通道**不会改变游标指向的样本；取消勾选再打开可重新放置，切回实时会清空。
 
 读数来自所选通道的**原始样本**，不是显示折线：`Δt = (B序号 − A序号) / 采样率`，`ΔV = B电压 − A电压`。例如在 20 kSa/s 下，B 比 A 晚 20 点应显示 **1.000 ms**。`1/|Δt|` 只有在两点相隔一个完整周期时才代表信号频率；重合时显示 `—`。通道缺样时保留时间差，缺失电压和电压差显示 `—`。
@@ -41,8 +41,10 @@ view.SetWindow(null, 8192); // null = 实时跟随
 void OnSamples(ReadOnlySpan<float> block) => group.AppendInterleaved(block);
 
 // 通道编号从 0 起：任一路都可作为触发源，触发前后点数均不含边沿点本身。
-group.ArmSingle(channel: 1, new SingleTrigger(Level: 1f, Before: 4096, After: 4095));
-// 收齐后在 UI 线程检查 group.Capture，把非空快照赋给 view.Source。
+var trigger = new SingleTrigger(Level: 0.5f, Before: 4096, After: 4095, Edge: TriggerEdge.Falling);
+view.LiveTriggerLevel = trigger.Level; // 可选；只预览电平，不会替采集端布防。
+group.ArmSingle(channel: 1, trigger);
+// 收齐后在 UI 线程把 group.Capture 赋给 view.Source。控件用快照的 TriggerSettings 自动显示捕获阈值。
 ```
 
 `SynchronizedWaveformBuffer` 在 `PlotSharp.Core`，`WaveformView` 在 `PlotSharp.Avalonia`。实时和冻结数据都可用 `TryReadFrame` 在同一序号上读取全部原始值。`NaN` 表示该路缺样，其他路照常绘制；上位机不会自行推断设备丢包。`SetChannelVisible` 只切换显示，不影响采集和触发。只有一路信号时仍可使用 `WaveformBuffer.Append` 和原来的 `ArmSingle`。

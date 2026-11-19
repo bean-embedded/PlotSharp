@@ -60,4 +60,45 @@ public sealed class ViewTests
         }
         finally { window.Close(); }
     }
+
+    [AvaloniaFact]
+    public void TriggerGuideStaysAtCapturedLevelAndIsHiddenForManualFreezeOrOffScale()
+    {
+        var live = new SynchronizedWaveformBuffer(1, 101, 1000);
+        live.AppendInterleaved(new float[51]);
+        var view = new WaveformView { Source = live, LiveTriggerLevel = .5f, ShowGrid = false };
+        var window = new Window { Width = 400, Height = 200, Content = view };
+        try
+        {
+            window.Show();
+            view.SetChannelVisible(0, false); // 像素只来自触发辅助线，通道不参与这个断言。
+            Assert.True(LineAt(.5f));
+            view.Source = live.Freeze();
+            Assert.False(LineAt(.5f));
+
+            live.ArmSingle(0, new(-.25f, 50, 50, TriggerEdge.Falling));
+            live.AppendInterleaved(Enumerable.Repeat(-.5f, 51).ToArray());
+            view.Source = Assert.IsType<FrozenWaveformGroup>(live.Capture);
+            view.LiveTriggerLevel = 1.25f; // 为下一次输入的预览，不应覆盖抓到的 −0.25 V。
+            Assert.True(LineAt(-.25f)); Assert.False(LineAt(1.25f)); Assert.False(LineAt(.5f));
+            view.SetVerticalRange(0, 2);
+            Assert.False(LineAt(0, 0)); // 不把屏外的 −0.25 V 画在底边。
+            view.SetVerticalRange(-1, 2);
+            view.Source = live;
+            Assert.True(LineAt(1.25f)); Assert.False(LineAt(-.25f));
+
+            bool LineAt(float v, double min = -1)
+            {
+                using var frame = window.CaptureRenderedFrame()!;
+                using var fb = frame.Lock();
+                int y = (int)Math.Round((2 - v) / (2 - min) * fb.Size.Height);
+                // 只看左侧一段横线的像素，避开右端 T 标签和捕获点的竖线。
+                for (int row = Math.Max(0, y - 1); row <= Math.Min(y + 1, fb.Size.Height - 1); row++)
+                    for (int x = 20; x < 60; x++)
+                        if (Marshal.ReadByte(fb.Address, row * fb.RowBytes + x * 4 + 1) > 80) return true;
+                return false;
+            }
+        }
+        finally { window.Close(); }
+    }
 }
