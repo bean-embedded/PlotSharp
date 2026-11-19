@@ -61,10 +61,13 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
     public event Action? SamplesAppended;
     private SingleTrigger? _armed;
     private int _triggerChannel;
+    // 0 表示单次；连续模式以原始样本序号限制相邻触发的最小间隔。
+    private int _minimumTriggerSpacing;
     private float _previous;
     private long? _edgeIndex;
     private FrozenWaveformGroup? _capture;
     public int Capacity { get; }
+    /// <summary>最后一份完整捕获。连续模式会替换引用，不修改已经交给调用者的快照。</summary>
     public FrozenWaveformGroup? Capture { get { lock (Gate) return _capture; } }
 
     public SynchronizedWaveformBuffer(int channelCount, int capacity, double sampleRate)
@@ -91,10 +94,12 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
                 for (int c = 0; c < channels; c++) Stores[c].Add(samples[offset + c]);
                 if (_armed is not { } t) continue;
                 float current = samples[offset + _triggerChannel];
-                // 边沿可能跨批次，但不能跨缺口。只记第一个边沿，等待同一帧上的所有通道收齐后触发数据。
-                if (_edgeIndex is null && index - t.Before >= Stores[0].Available.Start &&
+                // 边沿允许跨批次、不允许跨缺口。正在收集后触发样本或间隔未满时，忽略新边沿，
+                // 但仍更新上一点，避免恢复检测时把不相邻的两个样本误判为边沿。
+                if (_edgeIndex is null && (_capture?.TriggerIndex is not long last || index - last >= _minimumTriggerSpacing) &&
                     float.IsFinite(_previous) && float.IsFinite(current) && (t.Edge == TriggerEdge.Rising
-                        ? _previous < t.Level && current >= t.Level : _previous > t.Level && current <= t.Level))
+                        ? _previous < t.Level && current >= t.Level : _previous > t.Level && current <= t.Level) &&
+                    index - t.Before >= Stores[0].Available.Start)
                     _edgeIndex = index;
                 _previous = current;
                 if (_edgeIndex is long edge && index - edge == t.After)
@@ -102,7 +107,8 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
                     // 例如边沿 #100、Before=2、After=1：在收到 #101 时复制所有通道的 #98..#101。
                     // 必须在继续处理本批的下一帧之前复制，否则超长批次可能先覆盖前触发历史。
                     _capture = Snapshot(new(edge - t.Before, t.Before + 1 + t.After), edge, _triggerChannel, t);
-                    _armed = null; _edgeIndex = null;
+                    if (_minimumTriggerSpacing == 0) _armed = null;
+                    _edgeIndex = null;
                 }
             }
         }
@@ -110,7 +116,18 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
     }
 
     /// <summary>在指定通道（从 0 起）等待一次边沿。所有通道共用同一个捕获窗口；重新布防会清空上次捕获。</summary>
-    public void ArmSingle(int channel, SingleTrigger trigger)
+    public void ArmSingle(int channel, SingleTrigger trigger) => ArmTrigger(channel, trigger, 0);
+
+    /// <summary>反复捕获指定通道的有效边沿，每次都收齐全部通道的触发前后样本。
+    /// minimumTriggerSpacing 按每路样本数计，限制相邻捕获边沿的最小间隔，避免高频信号反复复制快照。
+    /// 等待后触发样本时不接受新边沿；只保留最新完整捕获，不建立事件队列。</summary>
+    public void ArmContinuous(int channel, SingleTrigger trigger, int minimumTriggerSpacing)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minimumTriggerSpacing);
+        ArmTrigger(channel, trigger, minimumTriggerSpacing);
+    }
+
+    private void ArmTrigger(int channel, SingleTrigger trigger, int minimumTriggerSpacing)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(channel);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(channel, ChannelCount);
@@ -119,11 +136,15 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
         lock (Gate)
         {
             _triggerChannel = channel;
+            _minimumTriggerSpacing = minimumTriggerSpacing;
             _previous = Stores[channel].TryRead(Stores[channel].End - 1, out var last) ? last : float.NaN;
             _armed = trigger; _edgeIndex = null; _capture = null;
         }
     }
-    public void CancelSingle() { lock (Gate) { _armed = null; _edgeIndex = null; _capture = null; } }
+    public void CancelSingle() => CancelTrigger();
+
+    /// <summary>取消当前触发任务并清空最新捕获引用，不清空采样历史或调用者已经持有的快照。</summary>
+    public void CancelTrigger() { lock (Gate) { _armed = null; _edgeIndex = null; _capture = null; } }
     public FrozenWaveformGroup Freeze() { lock (Gate) return Snapshot(Stores[0].Available, null, null, null); }
     private FrozenWaveformGroup Snapshot(SampleWindow window, long? edge, int? channel, SingleTrigger? settings) =>
         new(Array.ConvertAll(Stores, s => s.Copy(window)), SampleRate, edge, channel, settings);
