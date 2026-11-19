@@ -6,9 +6,13 @@ param(
     [Parameter(Mandatory)][string]$PresentMonExe,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(ParameterSetName='Stress')][ValidateRange(1,120)][int]$Seconds = 60,
+    [Parameter(ParameterSetName='Pointer')][switch]$CompositionStages,
+    [Parameter(ParameterSetName='Pointer')][switch]$SkipReadoutPaint,
+    [Parameter(ParameterSetName='Pointer')][switch]$RenderThreadCpu,
     [switch]$DefaultComposition
 )
 $ErrorActionPreference = 'Stop'
+if (($RenderThreadCpu -or $SkipReadoutPaint) -and !$CompositionStages) { throw 'RenderThreadCpu/SkipReadoutPaint require CompositionStages.' }
 $pointer = $PSCmdlet.ParameterSetName -eq 'Pointer'
 $app = if ($pointer) { (Resolve-Path -LiteralPath $PointerExe).Path } else { (Resolve-Path -LiteralPath $DemoExe).Path }
 $monitor = (Resolve-Path -LiteralPath $PresentMonExe).Path
@@ -19,6 +23,9 @@ $csv = Join-Path $dir 'present.csv'
 if ($pointer) { $arguments = @('1000', 'live-zoom') }
 else { $arguments = @('--stress', '--auto-exit', '--seconds', "$Seconds", '--output', "`"$json`"") }
 if (!$DefaultComposition) { $arguments += '--low-latency' }
+if ($CompositionStages) { $arguments += '--composition-stages' }
+if ($SkipReadoutPaint) { $arguments += '--skip-readout-paint' }
+if ($RenderThreadCpu) { $arguments += '--render-thread-cpu' }
 if ($pointer) { $arguments += @('--report', "`"$json`"") }
 $traceTimeout = if ($pointer) { 30 } else { $Seconds + 30 }
 $demo = Start-Process -FilePath $app -ArgumentList $arguments -PassThru

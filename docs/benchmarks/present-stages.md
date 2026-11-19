@@ -74,3 +74,5 @@ dotnet build benchmarks/PointerSweep -c Release
 ```
 
 [本轮四个绘制对照和六个鼠标窗口的原始 PID/QPC JSON 与 PresentMon CSV（gzip）](present-stages-runs/)。两点线二进制仅供诊断，不进入库和正式 Demo。
+
+后续：[放大后第一次扫动为何等几十毫秒才进入 Render？批次、渲染线程和读数对照](zoom-composition.md)。
