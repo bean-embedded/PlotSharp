@@ -20,6 +20,8 @@ dotnet run --project samples/PlotSharp.Demo -c Release
 
 ![同一次冻结记录放大到 17 个原始采样点](docs/images/detail.png)
 
+**高负载试用（独立于普通 Demo）**：运行 `dotnet run --project samples/PlotSharp.Demo -c Release -- --stress`，在窗口点击「开始 60 秒压测」。每路模拟 1 MSa/s，同时显示四路最近 10 秒。结束后窗口会显示吞吐、更新间隔、批就绪到进入绘图窗口的延迟及 JSON 报告位置。[测量口径、无人值守命令和本机基线](docs/benchmarks/live-stress.md)。
+
 ## 接自己的采集线程
 
 引用 `src/PlotSharp.Avalonia/PlotSharp.Avalonia.csproj`（包含 Core 依赖）。例如在 XAML 命名空间 `xmlns:ps="using:PlotSharp.Avalonia"` 中使用 `<ps:WaveformView Source="{Binding Channel}" />`，或在代码中：
@@ -58,6 +60,6 @@ dotnet run --project benchmarks/PlotSharp.Benchmarks -c Release --no-build
 
 测试包含随机窗口与原始数据对照、环绕、尖峰/缺口、跨块上升/下降沿、后台继续写时的冻结所有权，以及真实 Skia 像素、滚轮和 Demo 按钮的无头测试。要重新导出上方截图，可在运行测试前将 `PLOTSHARP_PREVIEW_DIR` 设置为目标目录。
 
-探针为**单线程、非限速的 Core 测量**，同一同步组内 4 个通道各保留 100 万点，每轮追加 16,667 点/通道，再查询各自整个窗口（1920 列）。预热 30 轮，统计 120 轮，写入和查询分别计时。**不含** UI 绘制、实际上屏、设备输入延迟或竞品；不要将它换算成 FPS。另有 [三库 1080p 离屏平移对照、实测结果和复跑命令](docs/benchmarks/four-channel-replay.md)。下一步是测真实窗口在滚动写入时的帧间隔和采集到显示的延迟；离屏耗时不能替代这些指标。全项目目标见 [路线图](ROADMAP.zh-CN.md)。
+探针为**单线程、非限速的 Core 测量**，同一同步组内 4 个通道各保留 100 万点，每轮追加 16,667 点/通道，再查询各自整个窗口（1920 列）。预热 30 轮，统计 120 轮，写入和查询分别计时。**不含** UI 绘制、实际上屏、设备输入延迟或竞品；不要将它换算成 FPS。另有 [三库 1080p 离屏平移对照、实测结果和复跑命令](docs/benchmarks/four-channel-replay.md)。[实时压力基线](docs/benchmarks/live-stress.md)单独测原生窗口在滚动写入时的 UI 更新间隔与批次覆盖延迟；两者均不等于显示器上屏时间。全项目目标见 [路线图](ROADMAP.zh-CN.md)。
 
 针对实时 Demo，还有独立的 [Windows 鼠标移动探针和修复前后实测](docs/benchmarks/pointer-sweep.md)。移动鼠标时，底部读数在下一次动画帧读取最新位置的原始样本，不按鼠标事件数排版；鼠标静止时，约 40 ms 检查一次读数是否随实时窗口变化。

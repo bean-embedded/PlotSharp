@@ -1,0 +1,55 @@
+using System.Diagnostics;
+using PlotSharp.Core;
+
+namespace PlotSharp.Demo.Stress;
+
+internal readonly record struct RecordedFrame(SampleWindow Window, long Recorded, double RecordMs, int PixelWidth, int PixelHeight);
+internal sealed record Distribution(int Count, double P50, double P95, double Max)
+{
+    internal static Distribution? Of(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToArray();
+        if (sorted.Length == 0) return null; // 没观测到不能记成「0 ms」。
+        double At(double p) => sorted[(int)Math.Ceiling(p * sorted.Length) - 1];
+        return new(sorted.Length, At(.5), At(.95), sorted[^1]);
+    }
+}
+
+internal sealed record StressResult(double SamplesPerSecondPerChannel, int CoveredBatches, int OverwrittenBeforeRecord,
+    int UnobservedAtEnd, int CoalescedBatches, Distribution? ReadyToRecordMs, Distribution? UiRecordMs,
+    Distribution? UpdateIntervalMs, double LongestWithoutUpdateMs, Distribution? WriteMs, Distribution? DueToReadyMs)
+{
+    internal static StressResult Measure(Feed feed, IReadOnlyList<RecordedFrame> frames)
+    {
+        var latency = new List<double>(); var interval = new List<double>(); var cost = new List<double>();
+        int next = 0, usedFrames = 0, overwritten = 0;
+        long? previous = null; long lastBoundary = feed.Begin; double longest = 0;
+        static double Ms(long first, long last) => Stopwatch.GetElapsedTime(first, last).TotalMilliseconds;
+        foreach (var f in frames)
+        {
+            if (f.Recorded < feed.Begin || f.Window.End <= feed.Batches[0].Start) continue;
+            if (f.Recorded <= feed.Finish)
+            {
+                cost.Add(f.RecordMs);
+                if (previous is long t) interval.Add(Ms(t, f.Recorded));
+                longest = Math.Max(longest, Ms(lastBoundary, f.Recorded));
+                previous = lastBoundary = f.Recorded;
+            }
+            // 一个视口可能一次覆盖多个新批次。每批分别从自己的就绪时刻算起，不能只记最新批而漏掉慢的那批。
+            // 窗口单调滚动；若左端已越过批首，即使右端够新，也不能算这批曾完整进入过窗口。
+            int coveredBefore = latency.Count;
+            while (next < feed.Batches.Count && feed.Batches[next].End <= f.Window.End)
+            {
+                var batch = feed.Batches[next++];
+                if (batch.Start < f.Window.Start) overwritten++;
+                else latency.Add(Ms(batch.Ready, f.Recorded));
+            }
+            if (latency.Count != coveredBefore) usedFrames++;
+        }
+        longest = Math.Max(longest, Ms(lastBoundary, feed.Finish));
+        return new((feed.Batches[^1].End - feed.Batches[0].Start) / Stopwatch.GetElapsedTime(feed.Begin, feed.Finish).TotalSeconds,
+            latency.Count, overwritten, feed.Batches.Count - next, latency.Count - usedFrames,
+            Distribution.Of(latency), Distribution.Of(cost), Distribution.Of(interval), longest,
+            Distribution.Of(feed.Batches.Select(b => Ms(b.Ready, b.Written))), Distribution.Of(feed.Batches.Select(b => Ms(b.Due, b.Ready))));
+    }
+}
