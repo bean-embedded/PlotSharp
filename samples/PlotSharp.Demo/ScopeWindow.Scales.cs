@@ -96,9 +96,13 @@ internal sealed partial class ScopeWindow
         if (SelectedTimebase is double preset) _view.SetTimebase(preset, center);
     }
 
-    private void UpdateScale(int count)
+    private void UpdateScale()
     {
+        int count = _view.VisibleWindow.Count;
         if (_scaleCount == count) return;
+        // 换源会清空 VisibleWindow，轮询可能先于新画面到达。有数据但尚未投影时保留上一读数；
+        // 真正没有数据，或已绘制但只有一个样本时，才显示没有时间跨度。
+        if (count == 0 && _view.Source is { Available.Count: > 0 }) return;
         _scaleCount = count;
         _span.Text = count < 2 ? "实际 —" : $"实际 {FormatTimebase((count - 1) / _live.SampleRate / WaveformView.HorizontalDivisions)}";
     }

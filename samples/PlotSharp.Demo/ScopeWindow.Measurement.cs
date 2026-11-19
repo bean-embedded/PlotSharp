@@ -13,7 +13,7 @@ internal sealed partial class ScopeWindow
 
     private void ConfigureMeasurement(WrapPanel channels)
     {
-        ToolTip.SetTip(_measureToggle, "冻结或单次触发后，依次点击波形放置 A、B。取消勾选可清除游标。");
+        ToolTip.SetTip(_measureToggle, "冻结或单次触发后，依次点击波形放置 A、B。自动或正常模式请先冻结。取消勾选可清除游标。");
         var caption = new TextBlock { Text = "测量通道", IsVisible = false, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(4, 0, 8, 0) };
         channels.Children.Add(_measureToggle); channels.Children.Add(caption); channels.Children.Add(_measureChannel);

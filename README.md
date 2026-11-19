@@ -25,6 +25,18 @@ dotnet run --project samples/PlotSharp.Demo -c Release
 
 **高负载试用（独立于普通 Demo）**：运行 `dotnet run --project samples/PlotSharp.Demo -c Release -- --stress`，在窗口点击「开始 60 秒压测」。每路模拟 1 MSa/s，同时显示四路最近 10 秒。结束后窗口会显示吞吐、更新间隔、批就绪到进入绘图窗口的延迟及 JSON 报告位置。[测量口径、无人值守命令和本机基线](docs/benchmarks/live-stress.md)。
 
+### 连续触发：自动 / 正常
+
+触发行默认 **单次**，用法不变。要连续观察周期信号，选 **正常**，设置 `CH2 / 下降沿 / 0.5 V`，选 `10 ms/格`，再点 **开始触发**。CH2 方波的下降沿会反复出现在中间，底栏的触发样本序号会更新。
+
+| 模式 | 没有新触发 | 捕获到有效边沿 |
+| --- | --- | --- |
+| 单次 | 实时滚动并等待边沿 | 收齐前后样本，冻结这一帧 |
+| 正常 | 等首个触发时保留当前画面；之后保留最近一次捕获 | 持续按触发点对齐四路 |
+| 自动 | 首次触发前实时滚动；捕获后满 1.5 秒的采样量仍无新捕获时，恢复滚动 | 四路重新按触发点对齐 |
+
+Demo 中可以把 CH2 阈值设为 `2 V`（超出方波幅度）再分别启动两种模式，对比保持与滚动。运行期间可以改时基档位；**冻结**停止触发、保留屏幕上的记录，再用滚轮、平移、放大触发点或 A/B；**实时跟随**取消触发并回到滚动。采集不停止。连续触发只保留最新完整记录，Demo 用样本计数将快照频率限制为每秒最多 20 次，这不是屏幕帧率。
+
 ### 示波器刻度
 
 - **时基**：选择 `10 ms/格`，横向 10 格即 100 ms。实时跟随时最新样本仍在右端；选定档位后，单次捕获以触发点为中心，回看时换档则尽量保留当前画面的中心。滚轮、全览、放大触发点切回 **自由缩放**。底部显示**实际时基**，它按首末样本间隔计算，数据不足时会小于所选档位。
@@ -56,6 +68,8 @@ view.LiveTriggerLevel = trigger.Level; // 可选；只预览电平，不会替�
 group.ArmSingle(channel: 1, trigger);
 // 收齐后在 UI 线程把 group.Capture 赋给 view.Source。控件用快照的 TriggerSettings 自动显示捕获阈值。
 ```
+
+连续模式可改用 `group.ArmContinuous(channel: 1, trigger, minimumTriggerSpacing: 1000)`。每次捕获都有独立快照，`group.Capture` 引用只保留最新完整记录；采集线程不会等待 UI 消费。不接收收集后触发样本期间的其他边沿。调用 `group.CancelTrigger()` 取消并清空抓取引用，不影响已持有的快照。`自动` 的滚动回退由 Demo 决定，Core 不合成虚假的边沿。
 
 `SynchronizedWaveformBuffer` 在 `PlotSharp.Core`，`WaveformView` 在 `PlotSharp.Avalonia`。实时和冻结数据都可用 `TryReadFrame` 在同一序号上读取全部原始值。`NaN` 表示该路缺样，其他路照常绘制；上位机不会自行推断设备丢包。`SetChannelVisible` 只切换显示，不影响采集和触发。只有一路信号时仍可使用 `WaveformBuffer.Append` 和原来的 `ArmSingle`。
 

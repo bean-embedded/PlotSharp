@@ -14,7 +14,7 @@ internal sealed partial class ScopeWindow : Window
     internal const int WindowSize = 8192;
     private readonly SynchronizedWaveformBuffer _live;
     private readonly WaveformView _view = new() { ShowChannelZeroMarkers = true };
-    private readonly TextBlock _status = new() { Name = "ScopeStatus" }, _span = new() { Name = "ActualTimebase" };
+    private readonly TextBlock _status = new() { Name = "ScopeStatus" }, _span = new() { Name = "ActualTimebase", Text = "实际 —" };
     private readonly TextBlock _cursor = new() { Name = "CursorReadout", MinHeight = 22, LineHeight = 22, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StringBuilder _readout = new();
     private readonly float[] _values;
@@ -37,7 +37,9 @@ internal sealed partial class ScopeWindow : Window
         var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*,Auto,Auto") };
         var title = new TextBlock { Text = "PlotSharp   /   四通道波形监视器", FontSize = 22, FontWeight = FontWeight.Medium };
         var commands = new WrapPanel { Margin = new Thickness(0, 10) };
-        Add("实时跟随", Live); Add("冻结", Freeze); Add("全览", Overview);
+        Add("实时跟随", Live);
+        ToolTip.SetTip(Add("冻结", Freeze), "停止触发并保留当前画面；冻结后可缩放和使用 A/B 游标。");
+        Add("全览", Overview);
         _detail = Add("放大触发点", Detail); _detail.IsEnabled = false;
         ConfigureTimebase(commands);
         var footer = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
@@ -60,7 +62,7 @@ internal sealed partial class ScopeWindow : Window
             if (e.Property == WaveformView.CursorsProperty) QueueCursorFrame();
             if (e.Property != WaveformView.SourceProperty) return;
             _measureToggle.IsChecked = false;
-            _measureToggle.IsEnabled = _view.Source is FrozenWaveformGroup { Available.Count: > 0 };
+            RefreshReviewControls();
             _view.KeepFollowingOnWheelZoom = ReferenceEquals(_view.Source, _live);
             LoadChannelScale();
             InvalidateReadout();
@@ -89,13 +91,12 @@ internal sealed partial class ScopeWindow : Window
         _view.PointerExited += (_, _) => ClearCursor();
         _poll.Tick += (_, _) =>
         {
-            // 触发判断在写样本时完成。UI 只等完整快照再切换数据源，采集线程无需暂停。
-            if (_armed && _live.Capture is { } capture) ShowCapture(capture);
-            UpdateScale(_view.VisibleWindow.Count);
+            UpdateScale();
+            PollTrigger();
             if (!_cursorFramePending) RefreshReadout(); // 鼠标静止时，仍读实时窗口中的新样本。
         };
         Opened += (_, _) => _poll.Start();
-        Closed += (_, _) => { _poll.Stop(); ClearCursor(); };
+        Closed += (_, _) => { _poll.Stop(); StopTrigger(); ClearCursor(); };
         return;
 
         void Put(Control c, int row) { Grid.SetRow(c, row); layout.Children.Add(c); }
@@ -146,21 +147,42 @@ internal sealed partial class ScopeWindow : Window
 
     private void Live()
     {
-        _armed = false; _live.CancelSingle(); _view.Source = _live; _view.SetWindow(null, WindowSize);
-        ApplyTimebase();
-        RefreshTriggerControls(); _detail.IsEnabled = false; _status.Text = $"实时 · {_live.SampleRate / 1000:G3} kSa/s 模拟信号";
+        StopTrigger();
+        FollowTail();
+        RefreshTriggerControls();
+        RefreshReviewControls();
+        _status.Text = $"实时 · {_live.SampleRate / 1000:G3} kSa/s 模拟信号";
     }
+
+    private void FollowTail()
+    {
+        _view.Source = _live;
+        _view.SetWindow(null, WindowSize);
+        ApplyTimebase();
+    }
+
     private void Freeze()
     {
+        if (_view.Source != _live && !_activeMode.HasValue) return;
+        StopTrigger();
+        FreezeCurrentView();
+        RefreshTriggerControls();
+        RefreshReviewControls();
+        _status.Text = _view.Source is FrozenWaveformGroup { TriggerIndex: not null } capture
+            ? $"已冻结 · {DescribeCapture(capture)}" : "已冻结 · 采集继续";
+    }
+
+    private void FreezeCurrentView()
+    {
+        // 如果屏幕上已是一份触发快照，直接保留它；不能拿采集尾部覆盖用户想看的那一帧。
         if (_view.Source != _live) return;
         var visible = _view.VisibleWindow;
-        _armed = false; _live.CancelSingle(); _view.Source = _live.Freeze();
-        RefreshTriggerControls();
+        _view.Source = _live.Freeze();
         if (SelectedTimebase is double preset)
             _view.SetTimebase(preset, visible.Count > 0 ? visible.Start + (visible.Count - 1) / 2 : null);
-        else _view.SetWindow(visible.Start, Math.Max(1, visible.Count));
-        _status.Text = "已冻结 · 采集继续";
+        else _view.SetWindow(visible.Count > 0 ? visible.Start : null, visible.Count > 0 ? visible.Count : WindowSize);
     }
+
     private void Overview()
     {
         _timebase.SelectedIndex = 0;
