@@ -61,8 +61,8 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
     public event Action? SamplesAppended;
     private SingleTrigger? _armed;
     private int _triggerChannel;
-    // 0 表示单次；连续模式以原始样本序号限制相邻触发的最小间隔。
-    private int _minimumTriggerSpacing;
+    // 0 表示单次；连续模式在布防时合并边沿限速与释抑，采样循环只比较一个距离。
+    private long _rearmDistance;
     private float _previous;
     private long? _edgeIndex;
     private FrozenWaveformGroup? _capture;
@@ -96,7 +96,7 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
                 float current = samples[offset + _triggerChannel];
                 // 边沿允许跨批次、不允许跨缺口。正在收集后触发样本或间隔未满时，忽略新边沿，
                 // 但仍更新上一点，避免恢复检测时把不相邻的两个样本误判为边沿。
-                if (_edgeIndex is null && (_capture?.TriggerIndex is not long last || index - last >= _minimumTriggerSpacing) &&
+                if (_edgeIndex is null && (_capture?.TriggerIndex is not long last || index - last >= _rearmDistance) &&
                     float.IsFinite(_previous) && float.IsFinite(current) && (t.Edge == TriggerEdge.Rising
                         ? _previous < t.Level && current >= t.Level : _previous > t.Level && current <= t.Level) &&
                     index - t.Before >= Stores[0].Available.Start)
@@ -107,7 +107,7 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
                     // 例如边沿 #100、Before=2、After=1：在收到 #101 时复制所有通道的 #98..#101。
                     // 必须在继续处理本批的下一帧之前复制，否则超长批次可能先覆盖前触发历史。
                     _capture = Snapshot(new(edge - t.Before, t.Before + 1 + t.After), edge, _triggerChannel, t);
-                    if (_minimumTriggerSpacing == 0) _armed = null;
+                    if (_rearmDistance == 0) _armed = null;
                     _edgeIndex = null;
                 }
             }
@@ -122,12 +122,21 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
     /// minimumTriggerSpacing 按每路样本数计，限制相邻捕获边沿的最小间隔，避免高频信号反复复制快照。
     /// 等待后触发样本时不接受新边沿；只保留最新完整捕获，不建立事件队列。</summary>
     public void ArmContinuous(int channel, SingleTrigger trigger, int minimumTriggerSpacing)
+        => ArmContinuous(channel, trigger, minimumTriggerSpacing, holdoffSamples: 0);
+
+    /// <summary>连续捕获，并在收到了上一帧的最后一个样本后等待指定的样本间隔再接受边沿。
+    /// holdoffSamples 与 minimumTriggerSpacing 都按每路样本数计。前者从收齐时算，后者从边沿算；
+    /// 两者都满足才接受新边沿。首次捕获不等待；0 表示不额外等待。</summary>
+    public void ArmContinuous(int channel, SingleTrigger trigger, int minimumTriggerSpacing, int holdoffSamples)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minimumTriggerSpacing);
-        ArmTrigger(channel, trigger, minimumTriggerSpacing);
+        ArgumentOutOfRangeException.ThrowIfNegative(holdoffSamples);
+        // 边沿在 #100、After=2、释抑=3 时，#102 收齐，最快在 #105 接受新边沿。
+        long rearmDistance = Math.Max(minimumTriggerSpacing, (long)trigger.After + holdoffSamples);
+        ArmTrigger(channel, trigger, rearmDistance);
     }
 
-    private void ArmTrigger(int channel, SingleTrigger trigger, int minimumTriggerSpacing)
+    private void ArmTrigger(int channel, SingleTrigger trigger, long rearmDistance)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(channel);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(channel, ChannelCount);
@@ -136,7 +145,7 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
         lock (Gate)
         {
             _triggerChannel = channel;
-            _minimumTriggerSpacing = minimumTriggerSpacing;
+            _rearmDistance = rearmDistance;
             _previous = Stores[channel].TryRead(Stores[channel].End - 1, out var last) ? last : float.NaN;
             _armed = trigger; _edgeIndex = null; _capture = null;
         }
