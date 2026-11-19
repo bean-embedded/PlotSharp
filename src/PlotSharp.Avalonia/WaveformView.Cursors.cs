@@ -27,7 +27,8 @@ public sealed partial class WaveformView
     private double _grabOffset;
     private const double HitRadius = 6, TagWidth = 18, TagHeight = 18;
     private static readonly Pen CursorA = new(Brush.Parse("#FFD36B"), 1, DashStyle.Dash);
-    private static readonly Pen CursorB = new(Brush.Parse("#73DDEB"), 1, DashStyle.Dot);
+    // B 用有实际长度的长划线：细点线可能只留下标签，长划线也便于与 A 的短划线区分。
+    private static readonly Pen CursorB = new(Brush.Parse("#73DDEB"), 1, new DashStyle([6, 3], 0));
     private FormattedText? _labelA, _labelB;
     private static FormattedText Label(string text) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
         Typeface.Default, 12, Brushes.Black);

@@ -38,10 +38,19 @@ public sealed class CursorInteractionTests
             using (var image = window.CaptureRenderedFrame()!)
             using (var pixels = image.Lock())
             {
-                // 检查标签边缘的着色像素，而不是只断言内部序号；避开文字和波形。
-                int Green(long index, int y) => Marshal.ReadByte(pixels.Address,
-                    y * pixels.RowBytes + ((int)At(index).X + 6) * 4 + 1);
-                Assert.True(Green(20, 2) > 150); Assert.True(Green(40, pixels.Size.Height - 3) > 150);
+                int Green(int x, int y) => Marshal.ReadByte(pixels.Address, y * pixels.RowBytes + x * 4 + 1);
+                int ax = (int)At(20).X, bx = (int)At(40).X;
+                Assert.True(Green(ax + 6, 2) > 150); Assert.True(Green(bx + 6, pixels.Size.Height - 3) > 150);
+
+                // 标签和线身分开绘制；在上、中、下各检查一段线身，与旁边的网格/波形作对照。
+                foreach (var (name, x) in new[] { ("A", ax), ("B", bx) })
+                foreach (int quarter in new[] { 1, 2, 3 })
+                {
+                    int start = pixels.Size.Height * quarter / 4;
+                    int lit = Enumerable.Range(start, 16).Count(y =>
+                        Math.Max(Green(x - 1, y), Green(x, y)) > Green(x + 3, y) + 50);
+                    Assert.True(lit >= 4, $"{name} cursor line: only {lit}/16 rows visible at y={start}");
+                }
             }
             window.MouseWheel(At(20), new Vector(0, 2), RawInputModifiers.None); Draw();
             Assert.True(view.VisibleWindow.Count < 101); Assert.Equal(new(20, 40), view.Cursors);
