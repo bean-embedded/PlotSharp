@@ -24,12 +24,16 @@ public sealed class AcquisitionTests
     {
         var live = new WaveformBuffer(8, 1000);
         live.Append([0, 0, 0, 0, 0, 0]);
-        live.ArmSingle(new(sign, 3, 2, edge));
+        var settings = new SingleTrigger(sign, 3, 2, edge);
+        live.ArmSingle(settings);
         live.Append([sign]); Assert.Null(live.Capture);
         live.Append([0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
         var frozen = Assert.IsType<FrozenWaveform>(live.Capture);
         Assert.Equal(6, frozen.TriggerIndex); Assert.Equal(new(3, 6), frozen.Available);
         Assert.True(frozen.TryRead(6, out var value)); Assert.Equal(sign, value);
+        live.ArmSingle(new(2 * sign, 0, 0, edge));
+        Assert.Equal(settings, frozen.TriggerSettings);
+        Assert.Null(live.Freeze().TriggerSettings);
     }
 
     [Fact]

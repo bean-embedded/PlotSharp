@@ -30,10 +30,12 @@ public sealed class WaveformBuffer : IWaveformUpdateSource
 public sealed class FrozenWaveform : IWaveformSource
 {
     private readonly SampleStore _store;
-    internal FrozenWaveform(SampleStore store, double rate, long? triggerIndex)
-        => (_store, SampleRate, TriggerIndex) = (store, rate, triggerIndex);
+    internal FrozenWaveform(SampleStore store, double rate, long? triggerIndex, SingleTrigger? settings)
+        => (_store, SampleRate, TriggerIndex, TriggerSettings) = (store, rate, triggerIndex, settings);
     /// <summary>触发点在原始采集中的绝对序号；手动冻结时为 null。</summary>
     public long? TriggerIndex { get; }
+    /// <summary>捕获时的触发配置。手动冻结时为 null。</summary>
+    public SingleTrigger? TriggerSettings { get; }
     public double SampleRate { get; }
     public SampleWindow Available => _store.Available;
     /// <summary>直接从单通道快照读取 A/B，不从显示折线插值。</summary>
