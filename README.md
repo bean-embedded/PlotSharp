@@ -25,6 +25,12 @@ dotnet run --project samples/PlotSharp.Demo -c Release
 
 **高负载试用（独立于普通 Demo）**：运行 `dotnet run --project samples/PlotSharp.Demo -c Release -- --stress`，在窗口点击「开始 60 秒压测」。每路模拟 1 MSa/s，同时显示四路最近 10 秒。结束后窗口会显示吞吐、更新间隔、批就绪到进入绘图窗口的延迟及 JSON 报告位置。[测量口径、无人值守命令和本机基线](docs/benchmarks/live-stress.md)。
 
+### 示波器刻度
+
+- **时基**：选择 `10 ms/格`，横向 10 格即 100 ms。实时跟随时最新样本仍在右端；选定档位后，单次捕获以触发点为中心，回看时换档则尽量保留当前画面的中心。滚轮、全览、放大触发点切回 **自由缩放**。底部显示**实际时基**，它按首末样本间隔计算，数据不足时会小于所选档位。
+- **通道幅度与零位**：先冻结，再选「垂直通道 → CH1」，把幅度从 `0.5 V/格` 改成 `0.2 V/格`，再把零位从 `-1 格` 改成 `0 格`；只有 CH1 会垂直放大、上移。正零位表示 0 V 在绘图区中心上方；彩色通道编号始终标出各可见通道的 0 V 位置，隐藏一路不会影响其它路的标记。「重置本路」恢复该通道默认刻度。
+- 垂直编辑、触发和 A/B 测量的通道各自独立。幅度和零位只改显示，不会改写原始电压或触发阈值。**T** 线按触发源的刻度定位，冻结的单次记录使用捕获时的触发源和阈值。
+
 ## 接自己的采集线程
 
 引用 `src/PlotSharp.Avalonia/PlotSharp.Avalonia.csproj`（包含 Core 依赖）。例如在 XAML 命名空间 `xmlns:ps="using:PlotSharp.Avalonia"` 中使用 `<ps:WaveformView Source="{Binding Channel}" />`，或在代码中：
@@ -32,9 +38,12 @@ dotnet run --project samples/PlotSharp.Demo -c Release
 ```csharp
 // UI 线程；每路 20 kSa/s，保留最近 4 秒。
 var group = new SynchronizedWaveformBuffer(channelCount: 4, capacity: 80_000, sampleRate: 20_000);
-var view = new WaveformView { Source = group };
+var view = new WaveformView { Source = group, ShowChannelZeroMarkers = true };
 view.SetVerticalRange(-1, 2);
-view.SetWindow(null, 8192); // null = 实时跟随
+view.SetTimebase(.001); // 1 ms/格 × 10 格；20 kSa/s 时请求 201 个样本。
+view.SetChannelScale(0, new(.2, 0)); // CH1：0.2 V/格，0 V 在中心。其余通道仍用公共范围。
+// view.SetChannelScale(0, null); // 恢复 CH1 的公共范围。
+// 若要直接按样本数设置，改用 view.SetWindow(null, 8192)；null 表示跟随尾部。
 
 // 例如两个采样时刻的数据依次排列为 [a0,b0,c0,d0, a1,b1,c1,d1]。
 // 不完整的交错帧整批拒绝；AppendInterleaved 返回后可复用调用者的内存。
@@ -42,6 +51,7 @@ void OnSamples(ReadOnlySpan<float> block) => group.AppendInterleaved(block);
 
 // 通道编号从 0 起：任一路都可作为触发源，触发前后点数均不含边沿点本身。
 var trigger = new SingleTrigger(Level: 0.5f, Before: 4096, After: 4095, Edge: TriggerEdge.Falling);
+view.LiveTriggerChannel = 1; // CH2；让实时预览使用触发源的显示刻度。
 view.LiveTriggerLevel = trigger.Level; // 可选；只预览电平，不会替采集端布防。
 group.ArmSingle(channel: 1, trigger);
 // 收齐后在 UI 线程把 group.Capture 赋给 view.Source。控件用快照的 TriggerSettings 自动显示捕获阈值。

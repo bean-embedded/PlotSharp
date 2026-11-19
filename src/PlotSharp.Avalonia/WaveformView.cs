@@ -31,7 +31,12 @@ public sealed partial class WaveformView : Control
         AvaloniaProperty.Register<WaveformView, float?>(nameof(LiveTriggerLevel));
     /// <summary>实时源的触发电平参考线；null 表示隐藏。内置快照显示捕获时的电平，与当前设置无关。</summary>
     public float? LiveTriggerLevel { get => GetValue(LiveTriggerLevelProperty); set => SetValue(LiveTriggerLevelProperty, value); }
-    static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty, BatchSampleMarkersProperty, LiveTriggerLevelProperty);
+    public static readonly StyledProperty<int> LiveTriggerChannelProperty =
+        AvaloniaProperty.Register<WaveformView, int>(nameof(LiveTriggerChannel));
+    /// <summary>实时触发电平使用哪一路的显示刻度，从 0 起。仅影响标线，不改变采集端设置。</summary>
+    public int LiveTriggerChannel { get => GetValue(LiveTriggerChannelProperty); set => SetValue(LiveTriggerChannelProperty, value); }
+    static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty, ShowChannelZeroMarkersProperty,
+        BatchSampleMarkersProperty, LiveTriggerLevelProperty, LiveTriggerChannelProperty);
 
     private static readonly Meter Meter = new("PlotSharp.Avalonia");
     // 时间线探针只在有监听器时读 Stopwatch；两个时间戳都取在 UI 线程，单位是 Stopwatch 原始 tick。
@@ -103,11 +108,13 @@ public sealed partial class WaveformView : Control
         if (change.Property == SourceProperty)
         {
             int channels = Source is WaveformGroup g ? g.ChannelCount : Source is null ? 0 : 1;
-            // 从实时数据切换成同通道数的快照时，保留用户的显示开关与输出缓冲。
+            // 从实时数据切换成同通道数的快照时，保留用户的显示开关、垂直刻度与输出缓冲。
             if (_traces.Length != channels)
             {
                 _traces = Enumerable.Range(0, channels).Select(_ => new List<TracePoint>(4096)).ToArray();
                 _visible = [.. _traces];
+                _channelScales = new ChannelScale?[channels];
+                _zeroLabels = new FormattedText?[channels];
             }
             ResetMeasurement();
             ConfigureRefresh();
@@ -144,6 +151,7 @@ public sealed partial class WaveformView : Control
         return s.TryRead(index, out values[0]);
     }
 
+    /// <summary>设置未启用独立刻度的通道所用的公共纵轴范围。</summary>
     public void SetVerticalRange(double min, double max)
     {
         if (!double.IsFinite(min) || !double.IsFinite(max) || !double.IsFinite(max - min) || min >= max)
@@ -170,14 +178,19 @@ public sealed partial class WaveformView : Control
         var size = Bounds.Size;
         context.DrawRectangle(BackgroundBrush, null, new Rect(size));
         if (size.Width < 1 || size.Height < 1) return;
+        bool showChannelZeros = ShowChannelZeroMarkers;
         if (ShowGrid)
         {
-            for (int i = 1; i < 10; i++)
-            { var x = size.Width * i / 10; context.DrawLine(Grid, new(x, 0), new(x, size.Height)); }
-            for (int i = 1; i < 6; i++)
-            { var y = size.Height * i / 6; context.DrawLine(Grid, new(0, y), new(size.Width, y)); }
-            double Y(double value) => (_yMax - value) / (_yMax - _yMin) * size.Height;
-            if (_yMin < 0 && _yMax > 0) context.DrawLine(Axis, new(0, Y(0)), new(size.Width, Y(0)));
+            for (int i = 1; i < HorizontalDivisions; i++)
+            { var x = size.Width * i / HorizontalDivisions; context.DrawLine(Grid, new(x, 0), new(x, size.Height)); }
+            for (int i = 1; i < VerticalDivisions; i++)
+            { var y = size.Height * i / VerticalDivisions; context.DrawLine(Grid, new(0, y), new(size.Width, y)); }
+            // 公共零线只适用于共用纵轴的可见通道；示波器模式则始终逐通道标零。
+            if (!showChannelZeros && _yMin < 0 && _yMax > 0 && !HasVisibleIndependentScale())
+            {
+                double zero = new VerticalMap(_yMin, _yMax).Y(0, size.Height);
+                context.DrawLine(Axis, new(0, zero), new(size.Width, zero));
+            }
         }
         if (Source is not { } source) return;
         // Bounds 使用逻辑像素，选点需要物理像素列数。200% 缩放时，100 个逻辑像素对应 200 列。
@@ -200,19 +213,20 @@ public sealed partial class WaveformView : Control
         long begin = measureGeometry ? Stopwatch.GetTimestamp() : 0;
         for (int c = 0; c < _visible.Length; c++)
             if (_visible[c] is { } points && points.Count != 0)
-                DrawChannel(context, points, _pens[c % _pens.Length], w, width, size);
+                DrawChannel(context, points, _pens[c % _pens.Length], w, width, size, MapFor(c));
         if (measureGeometry) GeometryTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
+        if (showChannelZeros) DrawChannelZeros(context, size);
         if (Cursors != default) DrawCursors(context);
     }
 
     private void DrawTriggerGuides(DrawingContext context, IWaveformSource source, SampleWindow window, Size size)
     {
         // 实时线仅预览设置；单次捕获只认自身的阈值，手动冻结不应沿用下一次的触发设置。
-        (long? index, float? level) = source switch
+        (long? index, float? level, int channel) = source switch
         {
-            FrozenWaveform f => (f.TriggerIndex, f.TriggerSettings?.Level),
-            FrozenWaveformGroup g => (g.TriggerIndex, g.TriggerSettings?.Level),
-            _ => (null, LiveTriggerLevel)
+            FrozenWaveform f => (f.TriggerIndex, f.TriggerSettings?.Level, 0),
+            FrozenWaveformGroup g => (g.TriggerIndex, g.TriggerSettings?.Level, g.TriggerChannel ?? 0),
+            _ => (null, LiveTriggerLevel, LiveTriggerChannel)
         };
         if (index is long edge && edge >= window.Start && edge < window.End)
         {
@@ -220,8 +234,10 @@ public sealed partial class WaveformView : Control
             context.DrawLine(Trigger, new(x, 0), new(x, size.Height));
         }
         // 超出纵轴时不把线吸到屏幕边缘，以免把边界电压误读成阈值。
-        if (level is not float v || !(v >= _yMin && v <= _yMax)) return;
-        double y = (_yMax - v) / (_yMax - _yMin) * size.Height;
+        if (level is not float v || (uint)channel >= (uint)_channelScales.Length) return;
+        var map = MapFor(channel);
+        if (!(v >= map.Min && v <= map.Max)) return;
+        double y = map.Y(v, size.Height);
         const double tagSize = 16;
         var tag = new Rect(Math.Max(0, size.Width - tagSize), Math.Clamp(y - tagSize / 2, 0, Math.Max(0, size.Height - tagSize)),
             tagSize, tagSize);
@@ -231,7 +247,7 @@ public sealed partial class WaveformView : Control
         context.DrawText(label, new(tag.Center.X - label.Width / 2, tag.Center.Y - label.Height / 2));
     }
 
-    private void DrawChannel(DrawingContext context, List<TracePoint> points, Pen pen, SampleWindow w, int width, Size size)
+    private void DrawChannel(DrawingContext context, List<TracePoint> points, Pen pen, SampleWindow w, int width, Size size, VerticalMap map)
     {
         const double radius = 2;
         bool showMarkers = w.Count <= width / 7;
@@ -239,7 +255,7 @@ public sealed partial class WaveformView : Control
         // 稀疏放大图：如果整路严格在同一侧，连线也不可能穿过绘图区。先看首点，正常在屏内则不扫描。
         // 给圆、尖角描边和抗锯齿留余量。用户关闭控件裁切时不能剔除视口外的内容。
         double margin = Math.Max(radius, pen.Thickness * pen.MiterLimit) + pen.Thickness;
-        double Y(float value) => (_yMax - value) / (_yMax - _yMin) * size.Height;
+        double Y(float value) => map.Y(value, size.Height);
         if (clip && showMarkers)
         {
             double firstY = Y(points[0].Value);
