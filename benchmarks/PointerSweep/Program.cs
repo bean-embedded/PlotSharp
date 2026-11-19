@@ -23,6 +23,9 @@ internal static class Program
         if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("Requires a Windows desktop."); return 1; }
         string? report = null;
         if (args.Length >= 2 && args[^2] == "--report") { report = args[^1]; args = args[..^2]; }
+        bool narrowRange = args.Contains("--narrow-range");
+        bool batchMarkers = args.Contains("--batch-markers");
+        args = args.Where(a => a is not ("--narrow-range" or "--batch-markers")).ToArray();
         bool renderThreadCpu = args.LastOrDefault() == "--render-thread-cpu";
         if (renderThreadCpu) args = args[..^1];
         bool skipReadoutPaint = args.LastOrDefault() == "--skip-readout-paint";
@@ -37,7 +40,7 @@ internal static class Program
             (compositionStages && report is null) ||
             (report is not null && mode == "overview") || args.Length > 2 || mode is not ("overview" or "live-zoom" or "frozen-zoom") ||
             (args.Length >= 1 && (!int.TryParse(args[0], out hz) || hz is not (125 or 250 or 500 or 1000))))
-        { Console.Error.WriteLine("Usage: PointerSweep [125|250|500|1000] [overview|live-zoom|frozen-zoom] [--low-latency] [--composition-stages [--skip-readout-paint] [--render-thread-cpu]] [--report <zoom-report.json>]"); return 1; }
+        { Console.Error.WriteLine("Usage: PointerSweep [125|250|500|1000] [overview|live-zoom|frozen-zoom] [--low-latency] [--narrow-range] [--batch-markers] [--composition-stages [--skip-readout-paint] [--render-thread-cpu]] [--report <zoom-report.json>]"); return 1; }
         AppContext.SetSwitch("Avalonia.Diagnostics.Diagnostic.IsEnabled", true);
         return DemoApp.ConfigureDesktop(lowLatency).StartWithClassicDesktopLifetime(args,
             desktop => desktop.Startup += (_, _) =>
@@ -47,17 +50,19 @@ internal static class Program
                     window.Title = "PlotSharp · 鼠标输入基准（自动关闭）";
                     window.ShowActivated = false;
                 }
-                Dispatcher.UIThread.Post(() => Run(desktop, hz, mode, report, compositionStages, skipReadoutPaint, renderThreadCpu));
+                Dispatcher.UIThread.Post(() => Run(desktop, hz, mode, report, compositionStages, skipReadoutPaint, renderThreadCpu, batchMarkers, narrowRange));
             });
     }
 
-    private static async void Run(IClassicDesktopStyleApplicationLifetime desktop, int hz, string mode, string? report, bool compositionStages, bool skipReadoutPaint, bool renderThreadCpu)
+    private static async void Run(IClassicDesktopStyleApplicationLifetime desktop, int hz, string mode, string? report, bool compositionStages, bool skipReadoutPaint, bool renderThreadCpu, bool batchMarkers, bool narrowRange)
     {
         try
         {
             var window = desktop.MainWindow!;
             await Task.Delay(1500); // 等待首帧、字体和四路实时采集预热。
             var view = window.GetVisualDescendants().OfType<WaveformView>().Single();
+            view.BatchSampleMarkers = batchMarkers;
+            if (narrowRange) view.SetVerticalRange(-0.1, 0.1);
             var hwnd = window.TryGetPlatformHandle()!.Handle;
             var origin = view.TranslatePoint(default, window)!.Value;
             double scale = window.RenderScaling;
@@ -121,6 +126,7 @@ internal static class Program
                 // 旁听 Avalonia 的 UI 绘制完成记录，不为测量主动请求动画帧或启动额外轮询。
                 var probe = compositionStages ? new CompositionProbe(ElementComposition.GetElementVisual(view)?.Compositor
                     ?? throw new InvalidOperationException("Waveform view is not attached to the compositor"), renderThreadCpu) : null;
+                List<double>? geometryMs = report is null ? null : new(1024);
                 using var listener = new MeterListener();
                 listener.InstrumentPublished = (instrument, l) =>
                 {
@@ -128,7 +134,7 @@ internal static class Program
                          (instrument.Name == "avalonia.ui.render.time" || (probe is not null && instrument.Name == "avalonia.comp.render.time") ||
                           (renderThreadCpu && instrument.Name == "avalonia.comp.update.time"))) ||
                         (report is not null && instrument.Meter.Name == "PlotSharp.Avalonia" &&
-                         instrument.Name is "plotsharp.refresh.request.timestamp" or "plotsharp.render.begin.timestamp"))
+                         instrument.Name is "plotsharp.refresh.request.timestamp" or "plotsharp.render.begin.timestamp" or "plotsharp.geometry.record"))
                         l.EnableMeasurementEvents(instrument);
                 };
                 listener.SetMeasurementEventCallback<long>((instrument, tick, _, _) =>
@@ -139,6 +145,7 @@ internal static class Program
                 });
                 listener.SetMeasurementEventCallback<double>((instrument, durationMs, _, _) =>
                 {
+                    if (instrument.Name == "plotsharp.geometry.record") { if (injecting) geometryMs?.Add(durationMs); return; }
                     if (instrument.Name == "avalonia.comp.update.time") { probe!.OnTargetUpdate(); return; }
                     if (instrument.Name == "avalonia.comp.render.time") { probe!.OnRenderPass(durationMs); return; }
                     // 包含只更新游标的 UI 记录，不限于采集窗口推进；不能用它猜测哪次 Present 含哪一批。
@@ -181,7 +188,7 @@ internal static class Program
                     double P95(List<double> sorted) => sorted[(int)Math.Ceiling(.95 * sorted.Count) - 1];
                     File.WriteAllText(report, System.Text.Json.JsonSerializer.Serialize(new {
                         mode, targetHz = hz, processId = Environment.ProcessId, stopwatchFrequency = Stopwatch.Frequency,
-                        renderThreadCpu, skipReadoutPaint, composition = probe?.Snapshot(), measurement = new { begin, finish }, moveQpc, uiRecordQpc, requestQpc, renderBeginQpc, sent, moves, readouts, resizes, samplesPerChannel = view.VisibleWindow.Count,
+                        batchMarkers, narrowRange, geometryMs, uiAllocatedBytes = allocated, renderThreadCpu, skipReadoutPaint, composition = probe?.Snapshot(), measurement = new { begin, finish }, moveQpc, uiRecordQpc, requestQpc, renderBeginQpc, sent, moves, readouts, resizes, samplesPerChannel = view.VisibleWindow.Count,
                         pixelWidth = (int)Math.Ceiling(view.Bounds.Width * scale), pixelHeight = (int)Math.Ceiling(view.Bounds.Height * scale),
                         cursorP95Ms = P95(cursorGaps), waveP95Ms = gaps.Count > 1 ? (double?)P95(gaps) : null
                     }));

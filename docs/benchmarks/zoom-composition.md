@@ -89,3 +89,5 @@ $opts = @{PointerExe='benchmarks/PointerSweep/bin/Release/net11.0/PointerSweep.e
 ./benchmarks/Present/Capture.ps1 @opts -CompositionStages -SkipReadoutPaint -OutputDirectory artifacts/my-transparent
 ./benchmarks/Present/Capture.ps1 @opts -CompositionStages -RenderThreadCpu -OutputDirectory artifacts/my-thread
 ```
+
+后续实现：[放大视图的视口外剔除、可选采样点合批及真实窗口 A/B](zoom-markers.md)。

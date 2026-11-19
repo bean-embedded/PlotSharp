@@ -23,7 +23,11 @@ public sealed class WaveformView : Control
     public static readonly StyledProperty<bool> ShowGridProperty =
         AvaloniaProperty.Register<WaveformView, bool>(nameof(ShowGrid), true);
     public bool ShowGrid { get => GetValue(ShowGridProperty); set => SetValue(ShowGridProperty, value); }
-    static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty);
+    public static readonly StyledProperty<bool> BatchSampleMarkersProperty =
+        AvaloniaProperty.Register<WaveformView, bool>(nameof(BatchSampleMarkers));
+    /// <summary>放大时将分开的采样圆点按通道合并提交。可缩短某些设备的起步尖峰，但日常帧不一定更快，默认关闭。</summary>
+    public bool BatchSampleMarkers { get => GetValue(BatchSampleMarkersProperty); set => SetValue(BatchSampleMarkersProperty, value); }
+    static WaveformView() => AffectsRender<WaveformView>(ShowGridProperty, BatchSampleMarkersProperty);
 
     private static readonly Meter Meter = new("PlotSharp.Avalonia");
     // 时间线探针只在有监听器时读 Stopwatch；两个时间戳都取在 UI 线程，单位是 Stopwatch 原始 tick。
@@ -197,21 +201,59 @@ public sealed class WaveformView : Control
 
     private void DrawChannel(DrawingContext context, List<TracePoint> points, Pen pen, SampleWindow w, int width, Size size)
     {
+        const double radius = 2;
+        bool showMarkers = w.Count <= width / 7;
+        bool clip = ClipToBounds;
+        // 稀疏放大图：如果整路严格在同一侧，连线也不可能穿过绘图区。先看首点，正常在屏内则不扫描。
+        // 给圆、尖角描边和抗锯齿留余量。用户关闭控件裁切时不能剔除视口外的内容。
+        double margin = Math.Max(radius, pen.Thickness * pen.MiterLimit) + pen.Thickness;
+        double Y(float value) => (_yMax - value) / (_yMax - _yMin) * size.Height;
+        if (clip && showMarkers)
+        {
+            double firstY = Y(points[0].Value);
+            if (firstY < -margin || firstY > size.Height + margin)
+            {
+                bool above = firstY < -margin;
+                int i = 1;
+                for (; i < points.Count; i++)
+                {
+                    double y = Y(points[i].Value);
+                    if (!(above ? y < -margin : y > size.Height + margin)) break;
+                }
+                if (i == points.Count) return;
+            }
+        }
+        // 小样本数不值得另建路径；高 DPI 下如果相邻圆可能相碰，保留逐圆的抗锯齿叠加。
+        var dots = showMarkers && points.Count >= 16 && BatchSampleMarkers && size.Width / Math.Max(1, w.Count - 1) >= 2 * radius + 1
+            ? new StreamGeometry() : null;
         var geometry = new StreamGeometry();
+        using (var circles = dots?.Open())
         using (var path = geometry.Open())
         {
+            circles?.SetFillRule(FillRule.NonZero);
             for (int i = 0; i < points.Count; i++)
             {
                 var p = points[i]; var xy = new Point((p.Index - w.Start) * size.Width / Math.Max(1, w.Count - 1),
-                    (_yMax - p.Value) / (_yMax - _yMin) * size.Height);
+                    Y(p.Value));
                 if (p.StartsSegment) path.BeginFigure(xy, false); else path.LineTo(xy);
                 bool end = i + 1 == points.Count || points[i + 1].StartsSegment;
                 if (end) path.EndFigure(false);
                 // 放大到能分辨样本时画点；只有一个点的孤立段也要画点，否则它没有线段可见。
-                if (w.Count <= width / 7 || (p.StartsSegment && end))
-                    context.DrawEllipse(pen.Brush, null, xy, 2, 2);
+                if (!showMarkers && !(p.StartsSegment && end)) continue;
+                if (clip && (xy.Y < -margin || xy.Y > size.Height + margin)) continue;
+                if (circles is null) context.DrawEllipse(pen.Brush, null, xy, radius, radius);
+                else
+                {
+                    var left = new Point(xy.X - radius, xy.Y);
+                    var radii = new Size(radius, radius);
+                    circles.BeginFigure(left);
+                    circles.ArcTo(new(xy.X + radius, xy.Y), radii, 0, false, SweepDirection.Clockwise);
+                    circles.ArcTo(left, radii, 0, false, SweepDirection.Clockwise);
+                    circles.EndFigure(true);
+                }
             }
         }
+        if (dots is not null) context.DrawGeometry(pen.Brush, null, dots);
         context.DrawGeometry(null, pen, geometry);
     }
 

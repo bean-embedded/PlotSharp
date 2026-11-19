@@ -63,3 +63,5 @@ dotnet run --project benchmarks/PlotSharp.Benchmarks -c Release --no-build
 探针为**单线程、非限速的 Core 测量**，同一同步组内 4 个通道各保留 100 万点，每轮追加 16,667 点/通道，再查询各自整个窗口（1920 列）。预热 30 轮，统计 120 轮，写入和查询分别计时。**不含** UI 绘制、实际上屏、设备输入延迟或竞品；不要将它换算成 FPS。另有 [三库 1080p 离屏平移对照、实测结果和复跑命令](docs/benchmarks/four-channel-replay.md)。[实时压力基线](docs/benchmarks/live-stress.md)单独测原生窗口在滚动写入时的 UI 更新间隔与批次覆盖延迟；两者均不等于显示器上屏时间。Windows 可试用 `--low-latency`；[刷新调度对照与进程级呈现测量](docs/benchmarks/refresh-latency.md)区分了 UI 完成和交换链显示。本轮的[真实窗口复测、随机噪声代价和直接 Skia 批量绘制实验](docs/benchmarks/dense-waveform.md)单独列出；Skia 原型不改变控件默认后端。全项目目标见 [路线图](ROADMAP.zh-CN.md)。
 
 针对实时 Demo，还有独立的 [Windows 鼠标移动探针和修复前后实测](docs/benchmarks/pointer-sweep.md)。移动鼠标时，底部读数在下一次动画帧读取最新位置的原始样本，不按鼠标事件数排版；鼠标静止时，约 40 ms 检查一次读数是否随实时窗口变化。
+
+放大视图会跳过完全位于纵轴可视范围外的通道绘制。Demo 的波形区右键可切换“合批绘制采样点（实验）”；默认关闭，不改变采样点或 1 物理像素线宽。见[两种模式的真实窗口对照与取舍](docs/benchmarks/zoom-markers.md)。
