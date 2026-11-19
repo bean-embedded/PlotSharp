@@ -24,7 +24,7 @@ internal sealed class StressWindow : Window
     internal StressWindow(StressOptions options)
     {
         _options = options;
-        Title = "PlotSharp · 四通道实时压力测试"; WindowState = WindowState.Maximized;
+        Title = options.LowLatency ? "PlotSharp · 四通道实时压力测试（优先低延迟）" : "PlotSharp · 四通道实时压力测试"; WindowState = WindowState.Maximized;
         _start = new Button { Content = $"开始 {options.Seconds} 秒压测", HorizontalAlignment = HorizontalAlignment.Left };
         _status.Text = "每路 1 MSa/s，保留并显示最近 10 秒；点击开始才分配历史缓冲。请保持窗口可见。";
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Margin = new Thickness(8) };
@@ -116,7 +116,7 @@ internal sealed class StressWindow : Window
         using var process = Process.GetCurrentProcess();
         var report = new
         {
-            schema = 3, processId = Environment.ProcessId, fixed1080p, gcCollectionsByGeneration = collections, processLifetimePeakWorkingSetBytes = process.PeakWorkingSet64, measuredUtc = DateTimeOffset.UtcNow, runtime = RuntimeInformation.FrameworkDescription,
+            schema = 3, processId = Environment.ProcessId, lowLatencyRequested = _options.LowLatency, fixed1080p, gcCollectionsByGeneration = collections, processLifetimePeakWorkingSetBytes = process.PeakWorkingSet64, measuredUtc = DateTimeOffset.UtcNow, runtime = RuntimeInformation.FrameworkDescription,
             os = RuntimeInformation.OSDescription, architecture = RuntimeInformation.ProcessArchitecture.ToString(),
             requestedSeconds = _options.Seconds, channels = ScopeSignal.Channels, targetRate = StressFeed.Rate,
             capacityPerChannel = StressFeed.Capacity, batchSizePerChannel = StressFeed.BatchSize, plotPixels = pixels,
