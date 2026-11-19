@@ -14,6 +14,10 @@ internal sealed class SampleStore(int capacity, long origin = 0)
     // 极值保存块内偏移和原始 float：读摘要时不用再跳到大数组查数值。
     private readonly record struct Summary(float Min, float Max, ushort MinAt, ushort MaxAt)
     {
+        // 块内最大偏移不超过 511；用一个高位标记整块严格单调，不增加数组大小。
+        internal const ushort Strict = 1 << 15;
+        internal int MaxOffset => MaxAt & ~Strict;
+        internal bool IsStrict => (MaxAt & Strict) != 0;
         internal const ushort Mixed = ushort.MaxValue, AllGap = ushort.MaxValue - 1;
         internal static Summary Gap(bool mixed) => new(0, 0, mixed ? Mixed : AllGap, 0);
     }
@@ -34,7 +38,7 @@ internal sealed class SampleStore(int capacity, long origin = 0)
         _raw[slot] = value;
         int end = slot + 1;
         // 只有写完最后一个样本才发布块摘要。在旧摘要被部分覆盖期间，没有合法的时间窗口
-        // 能在同一圈读到整个物理块；查询下面只用单圈内的完整块，因此无需每点更新父块。
+        // 能在同一圈读到整个物理块；查询半块前另行检查写指针，因此无需每点更新父块。
         if (end % LeafSize == 0)
         {
             _leaves[end / LeafSize - 1] = SummarizeLeaf(end - LeafSize);
@@ -50,14 +54,18 @@ internal sealed class SampleStore(int capacity, long origin = 0)
         float min = values[0], max = min;
         bool finite = float.IsFinite(min);
         ushort lo = 0, hi = 0;
+        // 复用极值比较：31 次更新中，只有每次都刷新最大（或最小）值才可能得分 +31（或 -31）。
+        // 并列或中途折返都不会被误判为严格单调，无须再逐点比较相邻样本。
+        int directionScore = 0;
         for (ushort i = 1; i < values.Length; i++)
         {
             float v = values[i];
             if (float.IsFinite(v) != finite) return Summary.Gap(true);
-            if (v < min) { min = v; lo = i; }
-            if (v > max) { max = v; hi = i; }
+            if (v < min) { min = v; lo = i; directionScore--; }
+            else if (v > max) { max = v; hi = i; directionScore++; }
         }
-        return finite ? new(min, max, lo, hi) : Summary.Gap(false);
+        bool strict = Math.Abs(directionScore) == LeafSize - 1;
+        return finite ? new(min, max, lo, (ushort)(hi | (strict ? Summary.Strict : 0))) : Summary.Gap(false);
     }
 
     private Summary SummarizeGroup(int slot)
@@ -65,16 +73,20 @@ internal sealed class SampleStore(int capacity, long origin = 0)
         var children = _leaves.AsSpan(slot / LeafSize, GroupSize / LeafSize);
         var result = children[0];
         if (result.MinAt == Summary.Mixed) return result;
+        bool rising = result.IsStrict && result.MinAt == 0, falling = result.IsStrict && result.MaxOffset == 0;
+        result = result with { MaxAt = (ushort)result.MaxOffset };
         for (int i = 1; i < children.Length; i++)
         {
             var child = children[i];
             if (child.MinAt == Summary.Mixed || (child.MinAt == Summary.AllGap) != (result.MinAt == Summary.AllGap))
                 return Summary.Gap(true);
+            rising &= child.IsStrict && child.MinAt == 0 && child.Min > result.Max;
+            falling &= child.IsStrict && child.MaxOffset == 0 && child.Max < result.Min;
             // 严格比较，遇到并列极值保留最早的真实样本；偏移从叶块坐标转成大块坐标。
             if (child.Min < result.Min) result = result with { Min = child.Min, MinAt = (ushort)(i * LeafSize + child.MinAt) };
-            if (child.Max > result.Max) result = result with { Max = child.Max, MaxAt = (ushort)(i * LeafSize + child.MaxAt) };
+            if (child.Max > result.Max) result = result with { Max = child.Max, MaxAt = (ushort)(i * LeafSize + child.MaxOffset) };
         }
-        return result;
+        return rising || falling ? result with { MaxAt = (ushort)(result.MaxAt | Summary.Strict) } : result;
     }
 
     public bool TryRead(long index, out float value)
@@ -115,6 +127,20 @@ internal sealed class SampleStore(int capacity, long origin = 0)
         var (left, length) = window;
         int columns = Math.Min(length, width);
         bool breakLine = true;
+        if (columns == length && length > 0)
+        {
+            // 放大到每列最多一个样本：直接遍历一圈，既不查摘要，也不再逐列计算极值。
+            int slot = Slot(left);
+            for (int j = 0; j < length; j++)
+            {
+                float value = _raw[slot];
+                if (++slot == capacity) slot = 0;
+                if (!float.IsFinite(value)) { breakLine = true; continue; }
+                output.Add(new(left + j, value, breakLine));
+                breakLine = false;
+            }
+            return;
+        }
         for (int col = 0; col < columns; col++)
         {
             // 把窗口切成不重不漏的半开区间。例如 10 个样本分 3 列，边界是 0、3、6、10。
@@ -138,29 +164,52 @@ internal sealed class SampleStore(int capacity, long origin = 0)
     {
         while (slot < end)
         {
-            // 只跳过完全落在本列内的块。全缺口块可一次断线；混合块必须下降一级，
-            // 不能将隔着 NaN 的两个有限值连接，也不能吞掉缺口中间的单点。
-            if (slot % LeafSize == 0 && end - slot >= LeafSize)
+            // 优先看整组；即使像素边界只切到半组，严格单调 / 常值 / 全缺口片段也有精确答案。
+            // 写指针落在块内部时，旧摘要可能横跨两代数据：这种半块绝不能查摘要。
+            int groupEnd = slot + Math.Min(end - slot, GroupSize - slot % GroupSize);
+            if (!TryIncludeBlock(_groups, slot / GroupSize, GroupSize, slot, groupEnd, origin, ref run, output, ref breakLine))
             {
-                int size = LeafSize;
-                Summary block;
-                if (slot % GroupSize == 0 && end - slot >= GroupSize && _groups[slot / GroupSize].MinAt != Summary.Mixed)
-                { size = GroupSize; block = _groups[slot / GroupSize]; }
-                else block = _leaves[slot / LeafSize];
-                if (block.MinAt != Summary.Mixed)
+                // 随机噪声常要下钻；只尝试一次父组，不在每个叶块重复检查同一个失败摘要。
+                while (slot < groupEnd)
                 {
-                    long first = origin + slot;
-                    if (block.MinAt == Summary.AllGap) { run.Flush(this, output, ref breakLine); breakLine = true; }
-                    else run.Include(first, first + size - 1, first + block.MinAt, block.Min, first + block.MaxAt, block.Max);
-                    slot += size;
-                    continue;
+                    int leafEnd = slot + Math.Min(groupEnd - slot, LeafSize - slot % LeafSize);
+                    if (!TryIncludeBlock(_leaves, slot / LeafSize, LeafSize, slot, leafEnd, origin, ref run, output, ref breakLine))
+                    {
+                        do
+                        {
+                            float value = _raw[slot];
+                            long index = origin + slot++;
+                            if (float.IsFinite(value)) run.Include(index, index, index, value, index, value);
+                            else { run.Flush(this, output, ref breakLine); breakLine = true; }
+                        } while (slot < leafEnd);
+                    }
+                    slot = leafEnd;
                 }
             }
-            float value = _raw[slot];
-            long index = origin + slot++;
-            if (float.IsFinite(value)) run.Include(index, index, index, value, index, value);
-            else { run.Flush(this, output, ref breakLine); breakLine = true; }
+            slot = groupEnd;
         }
+    }
+
+    private bool TryIncludeBlock(Summary[] blocks, int blockIndex, int size, int slot, int limit, long origin,
+        ref Run run, List<TracePoint> output, ref bool breakLine)
+    {
+        if (blockIndex >= blocks.Length) return false; // 环尾不足一个完整块。
+        int start = blockIndex * size, stop = start + size;
+        var block = blocks[blockIndex];
+        if (block.MinAt == Summary.Mixed || (start < _nextSlot && _nextSlot < stop)) return false;
+        long first = origin + slot, last = origin + limit - 1;
+        if (block.MinAt == Summary.AllGap) { run.Flush(this, output, ref breakLine); breakLine = true; }
+        else if (slot == start && limit == stop)
+            run.Include(first, last, first + block.MinAt, block.Min, first + block.MaxOffset, block.Max);
+        else if (block.Min == block.Max || block.IsStrict)
+        {
+            // 平台取最早并列极值。严格递增/递减才允许用两个端点，含局部平台的普通块继续下钻。
+            float left = _raw[slot], right = _raw[limit - 1];
+            run.Include(first, last, left <= right ? first : last, left <= right ? left : right,
+                left >= right ? first : last, left >= right ? left : right);
+        }
+        else return false;
+        return true;
     }
 
     private struct Run
