@@ -8,17 +8,28 @@ using PlotSharp.Replay;
 using SkiaSharp;
 using static PlotSharp.Replay.ReplayCase;
 
-if (args.Length != 2 || args[0] is not ("plotsharp" or "scottplot"))
-    throw new ArgumentException("Usage: <plotsharp|scottplot> <output-directory>");
+if (args.Length != 2 || args[0] is not ("plotsharp" or "plotsharp-skia" or "scottplot"))
+    throw new ArgumentException("Usage: <plotsharp|plotsharp-skia|scottplot> <output-directory>");
 var replay = new ReplayCase();
 var setup = Stopwatch.GetTimestamp();
-if (args[0] == "plotsharp")
+if (args[0] != "scottplot")
 {
     AppBuilder.Configure<Application>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
     var group = new SynchronizedWaveformBuffer(4, Frames, Rate); group.AppendInterleaved(replay.Input);
-    var view = new WaveformView { Source = group, ShowGrid = false }; view.Measure(new Size(Width,Height)); view.Arrange(new Rect(0,0,Width,Height));
+    var size = new Size(Width, Height);
+    Avalonia.Controls.Control view;
+    Action<int> setLeft;
+    if (args[0] == "plotsharp-skia")
+    {
+        var native = new SkiaReplayView(group); view = native; setLeft = left => native.Left = left;
+    }
+    else
+    {
+        var standard = new WaveformView { Source = group, ShowGrid = false }; view = standard; setLeft = left => standard.SetWindow(left, Window);
+    }
+    view.Measure(size); view.Arrange(new Rect(size));
     using var bitmap = new RenderTargetBitmap(new PixelSize(Width, Height), new Vector(96,96));
-    replay.Run("plotsharp", args[1], setup, left => { view.SetWindow(left, Window); bitmap.Render(view); },
+    replay.Run(args[0], args[1], setup, left => { setLeft(left); bitmap.Render(view); },
         path => bitmap.Save(path, PngBitmapEncoderOptions.Default));
 }
 else

@@ -15,6 +15,29 @@ namespace PlotSharp.Tests;
 public sealed class DemoTests
 {
     [AvaloniaFact]
+    public void MarkerMenuChangesRenderingWithoutReplacingDataOrResizingThePlot()
+    {
+        var live = new SynchronizedWaveformBuffer(4, 8192, 20000);
+        live.AppendInterleaved(new float[4 * 8192]);
+        var window = new ScopeWindow(live);
+        try
+        {
+            window.Show(); using var original = window.CaptureRenderedFrame();
+            var view = window.GetVisualDescendants().OfType<WaveformView>().Single();
+            var bounds = view.Bounds;
+            var toggle = Assert.IsType<MenuItem>(Assert.Single(view.ContextMenu!.Items));
+            Assert.False(view.BatchSampleMarkers);
+            foreach (bool enabled in new[] { true, false })
+            {
+                toggle.IsChecked = enabled;
+                using var frame = window.CaptureRenderedFrame();
+                Assert.Equal(enabled, view.BatchSampleMarkers); Assert.Same(live, view.Source); Assert.Equal(bounds, view.Bounds);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void WheelZoomPreservesLiveFollowButDoesNotPullHistoryBackToTail()
     {
         var live = new SynchronizedWaveformBuffer(4, 16384, 20000);

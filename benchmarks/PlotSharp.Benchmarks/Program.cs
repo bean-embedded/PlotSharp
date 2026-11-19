@@ -5,14 +5,23 @@ using PlotSharp.Samples;
 
 // Core only: deterministic CPU/query & append probe. No renderer, frame pacing or competitor comparison.
 const int channels = 4, count = 1_000_000, width = 1920, batch = 16_667, runs = 120;
+if (args.Length > 1 || (args.Length == 1 && args[0] is not ("scope" or "noise")))
+    throw new ArgumentException("Usage: [scope|noise]");
+var signal = args.FirstOrDefault() ?? "scope";
+var noise = new Random(927); // 各进程完全相同的非单调输入；发生器本身不计时。
+void Fill(float[] data, long start)
+{
+    if (signal == "scope") ScopeSignal.Fill(data, start, 1_000_000);
+    else for (int i = 0; i < data.Length; i++) data[i] = noise.NextSingle() * 2 - 1;
+}
 var buffer = new SynchronizedWaveformBuffer(channels, count, 1_000_000);
-var initial = new float[count * channels]; ScopeSignal.Fill(initial, 0, 1_000_000); buffer.AppendInterleaved(initial);
+var initial = new float[count * channels]; Fill(initial, 0); buffer.AppendInterleaved(initial);
 var chunk = new float[batch * channels];
 var points = Enumerable.Range(0, channels).Select(_ => new List<TracePoint>(4 * width)).ToArray();
 var writes = new double[runs]; var queries = new double[runs]; long totalPoints = 0;
 for (int j = -30; j < runs; j++)
 {
-    ScopeSignal.Fill(chunk, count + (long)(j + 30) * batch, 1_000_000);
+    Fill(chunk, count + (long)(j + 30) * batch);
     var start = Stopwatch.GetTimestamp();
     buffer.AppendInterleaved(chunk);
     var middle = Stopwatch.GetTimestamp();
@@ -22,7 +31,7 @@ for (int j = -30; j < runs; j++)
         queries[j] = Stopwatch.GetElapsedTime(middle, end).TotalMilliseconds; totalPoints += points.Sum(p => p.Count); }
 }
 Console.WriteLine($"{RuntimeInformation.FrameworkDescription} | {RuntimeInformation.OSDescription} | {RuntimeInformation.ProcessArchitecture}");
-Console.WriteLine($"Core only; {channels} x {count:N0} retained, {batch:N0} new samples/channel/iteration, {width} columns; {runs} iterations after 30 warmup");
+Console.WriteLine($"Core only ({signal}); {channels} x {count:N0} retained, {batch:N0} new samples/channel/iteration, {width} columns; {runs} iterations after 30 warmup");
 Report("append", writes); Report("project", queries);
 Console.WriteLine($"Mean emitted vertices (four channels): {(double)totalPoints / runs:F0}");
 static void Report(string stage, double[] times)

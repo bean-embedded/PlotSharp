@@ -5,6 +5,7 @@ import gzip
 import json
 import math
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -21,8 +22,17 @@ def distribution(values):
             'p95': values[math.ceil(.95 * len(values)) - 1], 'max': values[-1]}
 
 
-def summarize(report, rows):
-    begin, end = report['feed']['begin'], report['feed']['finish']
+@dataclass(frozen=True)
+class Displayed:
+    present: int
+    display: int
+    delay_ms: float
+    row: dict
+
+
+def displayed_chains(report, rows):
+    window = report['measurement'] if 'measurement' in report else report['feed']
+    begin, end = window['begin'], window['finish']
     hz = report['stopwatchFrequency']
     groups = defaultdict(list)
     for row in rows:
@@ -33,7 +43,6 @@ def summarize(report, rows):
             groups[row['SwapChainAddress']].append((row, qpc))
     if not groups:
         raise ValueError('没有属于本进程、且 Present 调用发生在稳态 QPC 区间内的记录。')
-    result = []
     for chain, records in groups.items():
         shown = []
         dropped = unknown = 0
@@ -44,19 +53,25 @@ def summarize(report, rows):
             # 缺时间戳、未知或零时延都不冒充“马上呈现”。跨出稳态尾部的显示不参与分位数。
             try:
                 delay = float(row['msUntilDisplayed'])
-            except ValueError:
+            except (TypeError, ValueError):
                 delay = math.nan
             if row['Dropped'] != '0' or not math.isfinite(delay) or delay <= 0:
                 unknown += 1
             else:
                 displayed = qpc + round(hz * delay / 1000)
                 if displayed <= end:
-                    shown.append((displayed, delay))
-        shown.sort()
-        gaps = [(b[0] - a[0]) * 1000 / hz for a, b in zip(shown, shown[1:])]
-        result.append({'swapChain': chain, 'presentCalls': len(records), 'dropped': dropped, 'unknown': unknown,
-                       'displayedInWindow': len(shown), 'displayedAfterWindow': len(records)-dropped-unknown-len(shown),
-                       'presentToDisplayedMs': distribution([delay for _, delay in shown]),
+                    shown.append(Displayed(qpc, displayed, delay, row))
+        shown.sort(key=lambda f: (f.display, f.present))
+        counts = {'swapChain': chain, 'presentCalls': len(records), 'dropped': dropped, 'unknown': unknown,
+                  'displayedInWindow': len(shown), 'displayedAfterWindow': len(records)-dropped-unknown-len(shown)}
+        yield counts, shown
+
+
+def summarize(report, rows):
+    result = []
+    for counts, shown in displayed_chains(report, rows):
+        gaps = [(b.display - a.display) * 1000 / report['stopwatchFrequency'] for a, b in zip(shown, shown[1:])]
+        result.append({**counts, 'presentToDisplayedMs': distribution([f.delay_ms for f in shown]),
                        'displayIntervalMs': distribution(gaps)})
     return result
 

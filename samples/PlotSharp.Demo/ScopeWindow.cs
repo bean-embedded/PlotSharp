@@ -61,6 +61,13 @@ internal sealed class ScopeWindow : Window
             _view.KeepFollowingOnWheelZoom = ReferenceEquals(_view.Source, _live);
             InvalidateReadout();
         };
+        // 不改默认画质/呈现模式，也不占用绘图区；可以对相同的放大窗口现场做 A/B。
+        var markers = new MenuItem { Header = "合批绘制采样点（实验）", ToggleType = MenuItemToggleType.CheckBox };
+        markers.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == MenuItem.IsCheckedProperty) _view.BatchSampleMarkers = markers.IsChecked;
+        };
+        _view.ContextMenu = new ContextMenu { ItemsSource = new[] { markers } };
         Live();
         _view.PointerMoved += (_, e) =>
         {

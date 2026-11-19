@@ -17,6 +17,11 @@ jobs:
       - run: dotnet restore PlotSharp.sln
       - run: dotnet build PlotSharp.sln -c Release --no-restore -warnaserror
       - run: dotnet test tests/PlotSharp.Tests -c Release --no-build
+      - name: Check PresentMon timestamp analysis with synthetic events
+        run: python -B -m unittest discover -s benchmarks/Present
       - name: Check the three replay images (no timing threshold on hosted runners)
         shell: pwsh
         run: ./benchmarks/Replay/Compare.ps1 -NoBuild -Rounds 1 -OutputDirectory artifacts/ci-replay
+      - name: Check native Skia experiment matches the standard replay pixels
+        shell: pwsh
+        run: ./benchmarks/Replay/Compare.ps1 -SkiaExperiment -NoBuild -Rounds 1 -OutputDirectory artifacts/ci-skia
