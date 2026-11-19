@@ -1,25 +1,30 @@
 # Windows 原生窗口的交换链测量。只跟踪本次创建的 Demo PID；不提权、不启动后台服务、不安装 PresentMon。
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Stress')]
 param(
-    [Parameter(Mandatory)][string]$DemoExe,
+    [Parameter(Mandatory,ParameterSetName='Stress')][string]$DemoExe,
+    [Parameter(Mandatory,ParameterSetName='Pointer')][string]$PointerExe,
     [Parameter(Mandatory)][string]$PresentMonExe,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [ValidateRange(1,120)][int]$Seconds = 60,
+    [Parameter(ParameterSetName='Stress')][ValidateRange(1,120)][int]$Seconds = 60,
     [switch]$DefaultComposition
 )
 $ErrorActionPreference = 'Stop'
-$app = (Resolve-Path -LiteralPath $DemoExe).Path
+$pointer = $PSCmdlet.ParameterSetName -eq 'Pointer'
+$app = if ($pointer) { (Resolve-Path -LiteralPath $PointerExe).Path } else { (Resolve-Path -LiteralPath $DemoExe).Path }
 $monitor = (Resolve-Path -LiteralPath $PresentMonExe).Path
 # 使用新目录；不能把上轮 CSV 和本轮 JSON 拼在一起，也不能覆盖已保存的测量。
 $dir = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
-$json = Join-Path $dir 'stress.json'
+$json = if ($pointer) { Join-Path $dir 'pointer.json' } else { Join-Path $dir 'stress.json' }
 $csv = Join-Path $dir 'present.csv'
-$arguments = @('--stress', '--auto-exit', '--seconds', "$Seconds", '--output', "`"$json`"")
+if ($pointer) { $arguments = @('1000', 'live-zoom') }
+else { $arguments = @('--stress', '--auto-exit', '--seconds', "$Seconds", '--output', "`"$json`"") }
 if (!$DefaultComposition) { $arguments += '--low-latency' }
+if ($pointer) { $arguments += @('--report', "`"$json`"") }
+$traceTimeout = if ($pointer) { 30 } else { $Seconds + 30 }
 $demo = Start-Process -FilePath $app -ArgumentList $arguments -PassThru
 try {
     & $monitor --process_id $demo.Id --session_name "PlotSharp-$($demo.Id)" --output_file $csv `
-        --v1_metrics --qpc_time --no_console_stats --no_track_input --terminate_on_proc_exit --timed ($Seconds + 30) --terminate_after_timed
+        --v1_metrics --qpc_time --no_console_stats --no_track_input --terminate_on_proc_exit --timed $traceTimeout --terminate_after_timed
     if ($LASTEXITCODE) { throw "PresentMon exit code: $LASTEXITCODE" }
     if (!$demo.WaitForExit(30000) -or $demo.ExitCode -ne 0 -or !(Test-Path -LiteralPath $json)) { throw 'Demo did not produce a complete report.' }
     if (!(Test-Path -LiteralPath $csv)) { throw "没有观测到本进程的交换链事件；不能报告为 0 ms。UI 报告：$json" }

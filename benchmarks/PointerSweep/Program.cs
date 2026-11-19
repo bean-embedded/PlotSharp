@@ -20,12 +20,14 @@ internal static class Program
     public static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("Requires a Windows desktop."); return 1; }
+        string? report = null;
+        if (args.Length >= 2 && args[^2] == "--report") { report = args[^1]; args = args[..^2]; }
         bool lowLatency = args.LastOrDefault() == "--low-latency";
         if (lowLatency) args = args[..^1];
         int hz = 500;
         string mode = args.Length >= 2 ? args[1] : "overview";
-        if (args.Length > 2 || mode is not ("overview" or "live-zoom" or "frozen-zoom") || (args.Length >= 1 && (!int.TryParse(args[0], out hz) || hz is not (125 or 250 or 500 or 1000))))
-        { Console.Error.WriteLine("Usage: PointerSweep [125|250|500|1000] [overview|live-zoom|frozen-zoom] [--low-latency]"); return 1; }
+        if ((report is not null && mode == "overview") || args.Length > 2 || mode is not ("overview" or "live-zoom" or "frozen-zoom") || (args.Length >= 1 && (!int.TryParse(args[0], out hz) || hz is not (125 or 250 or 500 or 1000))))
+        { Console.Error.WriteLine("Usage: PointerSweep [125|250|500|1000] [overview|live-zoom|frozen-zoom] [--low-latency] [--report <zoom-report.json>]"); return 1; }
         AppContext.SetSwitch("Avalonia.Diagnostics.Diagnostic.IsEnabled", true);
         return DemoApp.ConfigureDesktop(lowLatency).StartWithClassicDesktopLifetime(args,
             desktop => desktop.Startup += (_, _) =>
@@ -35,11 +37,11 @@ internal static class Program
                     window.Title = "PlotSharp · 鼠标输入基准（自动关闭）";
                     window.ShowActivated = false;
                 }
-                Dispatcher.UIThread.Post(() => Run(desktop, hz, mode));
+                Dispatcher.UIThread.Post(() => Run(desktop, hz, mode, report));
             });
     }
 
-    private static async void Run(IClassicDesktopStyleApplicationLifetime desktop, int hz, string mode)
+    private static async void Run(IClassicDesktopStyleApplicationLifetime desktop, int hz, string mode, string? report)
     {
         try
         {
@@ -64,6 +66,11 @@ internal static class Program
             }
             int moves = 0, readouts = 0, resizes = 0, exits = 0, outside = 0;
             bool injecting = false;
+            // 只在诊断模式记录 QPC，提前留出容量，不在鼠标事件或 UI 绘制回调中做 I/O。
+            List<long>? moveQpc = report is null ? null : new(8192);
+            List<long>? uiRecordQpc = report is null ? null : new(2048);
+            List<long>? requestQpc = report is null ? null : new(1024);
+            List<long>? renderBeginQpc = report is null ? null : new(1024);
             // PostMessage 不移动系统指针；若真实鼠标在别处，Win32 会给几乎每一条合成移动补发
             // WM_MOUSELEAVE。只在本探针扫过绘图区时滤掉它，否则测到的是反复进出而非连续悬停。
             Win32Properties.AddWndProcHookCallback(window, (nint _, uint msg, nint _, nint _, ref bool handled) =>
@@ -73,7 +80,12 @@ internal static class Program
             });
             view.PropertyChanged += (_, e) => { if (e.Property == Visual.BoundsProperty) resizes++; };
             view.PointerExited += (_, _) => exits++;
-            view.PointerMoved += (_, e) => { moves++; if (!new Rect(view.Bounds.Size).Contains(e.GetPosition(view))) outside++; };
+            view.PointerMoved += (_, e) =>
+            {
+                moves++;
+                if (injecting) moveQpc?.Add(Stopwatch.GetTimestamp());
+                if (!new Rect(view.Bounds.Size).Contains(e.GetPosition(view))) outside++;
+            };
             var cursorGaps = new List<double>(); long cursorTime = 0;
             foreach (var text in window.GetVisualDescendants().OfType<TextBlock>())
                 text.PropertyChanged += (_, e) =>
@@ -96,11 +108,21 @@ internal static class Program
                 using var listener = new MeterListener();
                 listener.InstrumentPublished = (instrument, l) =>
                 {
-                    if (instrument.Meter.Name == "Avalonia.Diagnostic.Meter" && instrument.Name == "avalonia.ui.render.time")
+                    if ((instrument.Meter.Name == "Avalonia.Diagnostic.Meter" && instrument.Name == "avalonia.ui.render.time") ||
+                        (report is not null && instrument.Meter.Name == "PlotSharp.Avalonia" &&
+                         instrument.Name is "plotsharp.refresh.request.timestamp" or "plotsharp.render.begin.timestamp"))
                         l.EnableMeasurementEvents(instrument);
                 };
+                listener.SetMeasurementEventCallback<long>((instrument, tick, _, _) =>
+                {
+                    if (!injecting) return;
+                    if (instrument.Name == "plotsharp.refresh.request.timestamp") requestQpc?.Add(tick);
+                    else if (instrument.Name == "plotsharp.render.begin.timestamp") renderBeginQpc?.Add(tick);
+                });
                 listener.SetMeasurementEventCallback<double>((_, _, _, _) =>
                 {
+                    // 包含只更新游标的 UI 记录，不限于采集窗口推进；不能用它猜测哪次 Present 含哪一批。
+                    if (injecting) uiRecordQpc?.Add(Stopwatch.GetTimestamp());
                     if (view.VisibleWindow.End == lastEnd) return;
                     long now = Stopwatch.GetTimestamp();
                     gaps.Add(Stopwatch.GetElapsedTime(lastTime, now).TotalMilliseconds);
@@ -109,9 +131,11 @@ internal static class Program
                 listener.Start();
                 int sent = 0;
                 long allocStart = GC.GetAllocatedBytesForCurrentThread();
+                long begin = Stopwatch.GetTimestamp();
                 injecting = sweep;
                 if (sweep) sent = await Task.Run(() => SendSweep(hwnd, x0, x1, y, hz));
                 else await Task.Delay(6000);
+                long finish = Stopwatch.GetTimestamp();
                 long allocated = GC.GetAllocatedBytesForCurrentThread() - allocStart;
                 gaps.Add(Stopwatch.GetElapsedTime(lastTime).TotalMilliseconds);
                 injecting = false;
@@ -125,6 +149,18 @@ internal static class Program
                     Console.WriteLine($"waveAdvances={gaps.Count - 1} firstWaveMs={(gaps.Count > 1 ? $"{firstWaveMs:F1}" : "n/a")} cursorP95={cursorGaps[(int)Math.Ceiling(.95 * cursorGaps.Count) - 1]:F1} ms cursorMax={cursorGaps[^1]:F1} ms");
                 }
                 gaps.Sort();
+                if (report is not null)
+                {
+                    // 仅输出稳态扫动区间；不要把启动、滚轮放大、落盘或关闭窗口的 Present 混进来。
+                    // QPC 只能对齐区间，不能给某次鼠标移动认领具体的显示帧。
+                    double P95(List<double> sorted) => sorted[(int)Math.Ceiling(.95 * sorted.Count) - 1];
+                    File.WriteAllText(report, System.Text.Json.JsonSerializer.Serialize(new {
+                        mode, targetHz = hz, processId = Environment.ProcessId, stopwatchFrequency = Stopwatch.Frequency,
+                        measurement = new { begin, finish }, moveQpc, uiRecordQpc, requestQpc, renderBeginQpc, sent, moves, readouts, resizes, samplesPerChannel = view.VisibleWindow.Count,
+                        pixelWidth = (int)Math.Ceiling(view.Bounds.Width * scale), pixelHeight = (int)Math.Ceiling(view.Bounds.Height * scale),
+                        cursorP95Ms = P95(cursorGaps), waveP95Ms = gaps.Count > 1 ? (double?)P95(gaps) : null
+                    }));
+                }
                 // 冻结画面不前进是正确行为，不能把整段 6 秒误报为卡顿。
                 string waveTiming = gaps.Count == 1 ? "waveP95=n/a waveMax=n/a"
                     : $"waveP95={gaps[(int)Math.Ceiling(.95 * gaps.Count) - 1]:F1} ms waveMax={gaps[^1]:F1} ms";
