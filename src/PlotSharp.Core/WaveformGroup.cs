@@ -1,8 +1,13 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+
 namespace PlotSharp.Core;
 
 /// <summary>共用采样时钟的通道组。单通道接口读取 CH1；多通道读数和绘图应使用成组接口，避免混用两个写入批次。</summary>
 public abstract class WaveformGroup : IWaveformSource
 {
+    private static readonly Meter Meter = new("PlotSharp.Core");
+    private static readonly Histogram<double> ProjectionTime = Meter.CreateHistogram<double>("plotsharp.project.locked", "ms");
     private protected readonly SampleStore[] Stores;
     private protected readonly object Gate = new();
     internal WaveformGroup(SampleStore[] stores, double rate) => (Stores, SampleRate) = (stores, rate);
@@ -32,19 +37,28 @@ public abstract class WaveformGroup : IWaveformSource
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
         if (destinations.Length != ChannelCount) throw new ArgumentException("One list slot per channel is required.", nameof(destinations));
+        SampleWindow window;
+        bool measure = ProjectionTime.Enabled;
+        double elapsed = 0;
         lock (Gate)
         {
-            var window = Stores[0].ResolveWindow(start, count);
+            // 在拿到锁后才计时；退出锁后才通知监听器，避免把排队或诊断回调算进投影。
+            long begin = measure ? Stopwatch.GetTimestamp() : 0;
+            window = Stores[0].ResolveWindow(start, count);
             for (int c = 0; c < ChannelCount; c++)
                 if (destinations[c] is { } output) Stores[c].ProjectWindow(window, pixelWidth, output);
-            return window;
+            if (measure) elapsed = Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
         }
+        if (measure) ProjectionTime.Record(elapsed);
+        return window;
     }
 }
 
 /// <summary>等间隔同步采集；容量和触发窗口均以“每路的样本数”计，不是交错数组的元素数。</summary>
-public sealed class SynchronizedWaveformBuffer : WaveformGroup
+public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateSource
 {
+    /// <inheritdoc />
+    public event Action? SamplesAppended;
     private SingleTrigger? _armed;
     private int _triggerChannel;
     private float _previous;
@@ -92,6 +106,7 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup
                 }
             }
         }
+        if (!samples.IsEmpty) SamplesAppended?.Invoke();
     }
 
     /// <summary>在指定通道（从 0 起）等待一次边沿。所有通道共用同一个捕获窗口；重新布防会清空上次捕获。</summary>

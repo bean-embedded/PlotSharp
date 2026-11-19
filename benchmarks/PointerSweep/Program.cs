@@ -20,12 +20,14 @@ internal static class Program
     public static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("Requires a Windows desktop."); return 1; }
+        bool lowLatency = args.LastOrDefault() == "--low-latency";
+        if (lowLatency) args = args[..^1];
         int hz = 500;
         string mode = args.Length >= 2 ? args[1] : "overview";
         if (args.Length > 2 || mode is not ("overview" or "live-zoom" or "frozen-zoom") || (args.Length >= 1 && (!int.TryParse(args[0], out hz) || hz is not (125 or 250 or 500 or 1000))))
-        { Console.Error.WriteLine("Usage: PointerSweep [125|250|500|1000] [overview|live-zoom|frozen-zoom]"); return 1; }
+        { Console.Error.WriteLine("Usage: PointerSweep [125|250|500|1000] [overview|live-zoom|frozen-zoom] [--low-latency]"); return 1; }
         AppContext.SetSwitch("Avalonia.Diagnostics.Diagnostic.IsEnabled", true);
-        return AppBuilder.Configure<DemoApp>().UsePlatformDetect().StartWithClassicDesktopLifetime(args,
+        return DemoApp.ConfigureDesktop(lowLatency).StartWithClassicDesktopLifetime(args,
             desktop => desktop.Startup += (_, _) =>
             {
                 if (desktop.MainWindow is { } window)
