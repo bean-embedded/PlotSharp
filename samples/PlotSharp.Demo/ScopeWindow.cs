@@ -13,8 +13,8 @@ internal sealed partial class ScopeWindow : Window
 {
     internal const int WindowSize = 8192;
     private readonly SynchronizedWaveformBuffer _live;
-    private readonly WaveformView _view = new();
-    private readonly TextBlock _status = new() { Name = "ScopeStatus" }, _span = new();
+    private readonly WaveformView _view = new() { ShowChannelZeroMarkers = true };
+    private readonly TextBlock _status = new() { Name = "ScopeStatus" }, _span = new() { Name = "ActualTimebase" };
     private readonly TextBlock _cursor = new() { Name = "CursorReadout", MinHeight = 22, LineHeight = 22, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StringBuilder _readout = new();
     private readonly float[] _values;
@@ -22,7 +22,6 @@ internal sealed partial class ScopeWindow : Window
     private long? _cursorIndex;
     private readonly Action<TimeSpan> _onCursorFrame;
     private bool _cursorFramePending;
-    private int _scaleCount = -1;
     private readonly DispatcherTimer _poll = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly Button _detail;
 
@@ -34,12 +33,13 @@ internal sealed partial class ScopeWindow : Window
             _cursorFramePending = false;
             if (_view.IsCursorMeasurementEnabled) RefreshMeasurement(); else RefreshReadout();
         };
-        Title = "PlotSharp · 四通道同步捕获"; Width = 960; Height = 520; MinWidth = 560; MinHeight = 340;
-        var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto,Auto") };
+        Title = "PlotSharp · 四通道同步捕获"; Width = 960; Height = 560; MinWidth = 560; MinHeight = 390;
+        var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*,Auto,Auto") };
         var title = new TextBlock { Text = "PlotSharp   /   四通道波形监视器", FontSize = 22, FontWeight = FontWeight.Medium };
         var commands = new WrapPanel { Margin = new Thickness(0, 10) };
         Add("实时跟随", Live); Add("冻结", Freeze); Add("全览", Overview);
         _detail = Add("放大触发点", Detail); _detail.IsEnabled = false;
+        ConfigureTimebase(commands);
         var footer = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         foreach (var t in new[] { _status, _span }) { t.Margin = new Thickness(0, 0, 16, 0); footer.Children.Add(t); }
         var channels = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -51,9 +51,10 @@ internal sealed partial class ScopeWindow : Window
             toggle.IsCheckedChanged += (_, _) => { _view.SetChannelVisible(channel, toggle.IsChecked == true); InvalidateReadout(); };
             channels.Children.Add(toggle);
         }
-        layout.Children.Add(title); Put(commands, 1); Put(BuildTriggerControls(), 2); Put(channels, 3); Put(_view, 4); Put(footer, 5);
+        layout.Children.Add(title); Put(commands, 1); Put(BuildTriggerControls(), 2); Put(BuildVerticalControls(), 3);
+        Put(channels, 4); Put(_view, 5); Put(footer, 6);
         // 单独预留一行：读数出现、消失或变长时，不让底栏换行挤压绘图区。
-        Put(_cursor, 6); Put(_measurement, 6); ConfigureMeasurement(channels); Content = layout;
+        Put(_cursor, 7); Put(_measurement, 7); ConfigureMeasurement(channels); Content = layout;
         _view.PropertyChanged += (_, e) =>
         {
             if (e.Property == WaveformView.CursorsProperty) QueueCursorFrame();
@@ -61,6 +62,7 @@ internal sealed partial class ScopeWindow : Window
             _measureToggle.IsChecked = false;
             _measureToggle.IsEnabled = _view.Source is FrozenWaveformGroup { Available.Count: > 0 };
             _view.KeepFollowingOnWheelZoom = ReferenceEquals(_view.Source, _live);
+            LoadChannelScale();
             InvalidateReadout();
         };
         // 不改默认画质/呈现模式，也不占用绘图区；可以对相同的放大窗口现场做 A/B。
@@ -142,18 +144,10 @@ internal sealed partial class ScopeWindow : Window
         _cursor.Text = _readout.ToString();
     }
 
-    private void UpdateScale(int count)
-    {
-        if (_scaleCount == count) return;
-        _scaleCount = count;
-        if (count < 2) { _span.Text = "—   0.5 V/格"; return; }
-        double ms = 1000.0 * (count - 1) / _live.SampleRate / 10;
-        _span.Text = ms < 1 ? $"{ms * 1000:G3} µs/格   0.5 V/格" : $"{ms:G3} ms/格   0.5 V/格";
-    }
-
     private void Live()
     {
         _armed = false; _live.CancelSingle(); _view.Source = _live; _view.SetWindow(null, WindowSize);
+        ApplyTimebase();
         RefreshTriggerControls(); _detail.IsEnabled = false; _status.Text = $"实时 · {_live.SampleRate / 1000:G3} kSa/s 模拟信号";
     }
     private void Freeze()
@@ -162,14 +156,20 @@ internal sealed partial class ScopeWindow : Window
         var visible = _view.VisibleWindow;
         _armed = false; _live.CancelSingle(); _view.Source = _live.Freeze();
         RefreshTriggerControls();
-        _view.SetWindow(visible.Start, Math.Max(1, visible.Count)); _status.Text = "已冻结 · 采集继续";
+        if (SelectedTimebase is double preset)
+            _view.SetTimebase(preset, visible.Count > 0 ? visible.Start + (visible.Count - 1) / 2 : null);
+        else _view.SetWindow(visible.Start, Math.Max(1, visible.Count));
+        _status.Text = "已冻结 · 采集继续";
     }
     private void Overview()
     {
+        _timebase.SelectedIndex = 0;
         if (_view.Source is { } s) _view.SetWindow(null, Math.Max(1, s.Available.Count));
     }
     private void Detail()
     {
-        if (_view.Source is FrozenWaveformGroup { TriggerIndex: long edge }) _view.SetWindow(edge - 8, 17);
+        if (_view.Source is not FrozenWaveformGroup { TriggerIndex: long edge }) return;
+        _timebase.SelectedIndex = 0;
+        _view.SetWindow(edge - 8, 17);
     }
 }

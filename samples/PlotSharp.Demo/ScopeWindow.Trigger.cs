@@ -49,6 +49,7 @@ internal sealed partial class ScopeWindow
     {
         bool valid = TryGetLevel(out float level);
         _view.LiveTriggerLevel = valid ? level : null;
+        _view.LiveTriggerChannel = _trigger.SelectedIndex;
         _levelError.IsVisible = !valid;
         _trigger.IsEnabled = _triggerEdge.IsEnabled = _triggerLevel.IsEnabled = !_armed;
         _arm.IsEnabled = !_armed && valid && _trigger.SelectedIndex >= 0 && _triggerEdge.SelectedIndex is 0 or 1;
@@ -70,9 +71,10 @@ internal sealed partial class ScopeWindow
 
     private void ShowCapture(FrozenWaveformGroup capture)
     {
-        _armed = false; _view.Source = capture; Overview(); _detail.IsEnabled = true;
+        _armed = false; _view.Source = capture; _detail.IsEnabled = true;
         RefreshTriggerControls();
         long edge = capture.TriggerIndex!.Value;
+        if (SelectedTimebase.HasValue) ApplyTimebase(edge); else Overview();
         int channel = capture.TriggerChannel!.Value;
         var settings = capture.TriggerSettings!.Value;
         capture.TryReadFrame(edge, _values);

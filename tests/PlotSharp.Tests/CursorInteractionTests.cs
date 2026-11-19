@@ -111,6 +111,16 @@ public sealed class CursorInteractionTests
             Click(origin + new Point(view.Bounds.Width / 4, 32)); Click(origin + new Point(view.Bounds.Width / 2, 32)); Draw();
             Assert.Equal(new(8192, 8212), view.Cursors);
             Assert.Contains($"Δt: {1:F3} ms", readout.Text); Assert.Contains($"ΔV: {1:F3} V", readout.Text);
+            string? beforeScale = readout.Text;
+            var amplitude = Find<ComboBox>("AmplitudePreset");
+            amplitude.SelectedIndex = amplitude.Items.IndexOf($"{0.2:G} V/格");
+            var offset = Find<ComboBox>("ZeroOffsetPreset"); offset.SelectedIndex = offset.Items.IndexOf("+1 格");
+            Draw(); Assert.Equal(new ChannelScale(.2, 1), view.GetChannelScale(0)); Assert.Null(view.GetChannelScale(1));
+            Assert.Equal(new(8192, 8212), view.Cursors); Assert.Equal(beforeScale, readout.Text);
+            var editChannel = Find<ComboBox>("ScaleChannel");
+            editChannel.SelectedIndex = 1; Assert.Equal($"{0.5:G} V/格", amplitude.SelectedItem);
+            editChannel.SelectedIndex = 0; Assert.Equal($"{0.2:G} V/格", amplitude.SelectedItem);
+            Command("重置本路"); Assert.Null(view.GetChannelScale(0)); Assert.Equal(beforeScale, readout.Text);
             Find<ComboBox>("MeasurementChannel").SelectedIndex = 1;
             Assert.Equal(new(8192, 8212), view.Cursors); Assert.Contains("CH2", readout.Text); Assert.Contains("ΔV: —", readout.Text);
             Assert.Contains($"Δt: {1:F3} ms", readout.Text); Assert.Equal(0, Find<ComboBox>("TriggerChannel").SelectedIndex);
