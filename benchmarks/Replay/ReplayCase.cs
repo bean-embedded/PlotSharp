@@ -48,7 +48,10 @@ internal sealed class ReplayCase
             && Has(X(.882), X(.888), -.70, -.50, Blue);
         var sorted = times.Order().ToArray();
         double P(double p) => Math.Round(sorted[(int)Math.Ceiling(Steps * p)-1], 3);
-        var result = new { name, framework = RuntimeInformation.FrameworkDescription, os = RuntimeInformation.OSDescription,
+        // 固定 RGBA8888 再取摘要，否则 BGRA 和 RGBA 内存布局不同也会导致假差异。只比同库的两条路径。
+        using var rgba = bitmap.Copy(SKColorType.Rgba8888);
+        var firstFrameRgbaSha256 = Convert.ToHexString(SHA256.HashData(rgba.Bytes));
+        var result = new { name, firstFrameRgbaSha256, framework = RuntimeInformation.FrameworkDescription, os = RuntimeInformation.OSDescription,
             width = Width, height = Height, setupMs, channels = ScopeSignal.Channels, frames = Frames, samplesPerViewport = Window,
             inputSha256 = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(Input.AsSpan()))),
             warmup = 5, framesMeasured = Steps, p50Ms = P(.5), p95Ms = P(.95), spikeVisible = spike, gapPreserved = gap, frameMs = times };
