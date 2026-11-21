@@ -11,10 +11,20 @@ namespace PlotSharp.Demo;
 internal sealed partial class ScopeWindow
 {
     private enum TriggerMode { Single, Auto, Normal }
+    private readonly record struct HoldoffPreset(string Label, double Seconds)
+    {
+        public override string ToString() => Label;
+    }
+
     private TriggerMode? _activeMode;
     private FrozenWaveformGroup? _lastTriggerCapture;
     private bool _waitingForNextTrigger;
     private const double TriggerTimeoutSeconds = 1.5;
+    private readonly ComboBox _triggerHoldoff = new()
+    {
+        Name = "TriggerHoldoff", SelectedIndex = 0, MinWidth = 82,
+        ItemsSource = new HoldoffPreset[] { new("关闭", 0), new("50 ms", .05), new("100 ms", .1), new("250 ms", .25), new("500 ms", .5), new("1 s", 1) }
+    };
     private readonly ComboBox _triggerMode = new() { Name = "TriggerMode", ItemsSource = new[] { "单次", "自动", "正常" }, SelectedIndex = 0 };
     private readonly ComboBox _trigger = new() { Name = "TriggerChannel" };
     private readonly ComboBox _triggerEdge = new() { Name = "TriggerEdge", ItemsSource = new[] { "上升沿", "下降沿" }, SelectedIndex = 0 };
@@ -32,11 +42,14 @@ internal sealed partial class ScopeWindow
         Add("触发源", _trigger);
         Add("边沿", _triggerEdge);
         Add("阈值 (V)", _triggerLevel);
+        Add("触发释抑", _triggerHoldoff);
+        ToolTip.SetTip(_triggerHoldoff, "仅自动/正常模式可调。收齐一帧后，在这段时间内忽略新边沿；不延迟首次捕获。");
         _arm.Margin = new Thickness(0, 2, 10, 2);
         row.Children.Add(_arm); row.Children.Add(_levelError);
         _triggerMode.SelectionChanged += (_, _) => RefreshTriggerControls();
         _trigger.SelectionChanged += (_, _) => RefreshTriggerControls();
         _triggerEdge.SelectionChanged += (_, _) => RefreshTriggerControls();
+        _triggerHoldoff.SelectionChanged += (_, _) => RefreshTriggerControls();
         _triggerLevel.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) RefreshTriggerControls(); };
         _arm.Click += (_, _) => Arm();
         return row;
@@ -61,9 +74,12 @@ internal sealed partial class ScopeWindow
         _levelError.IsVisible = !valid;
         bool idle = !_activeMode.HasValue;
         _triggerMode.IsEnabled = _trigger.IsEnabled = _triggerEdge.IsEnabled = _triggerLevel.IsEnabled = idle;
-        _arm.Content = _triggerMode.SelectedIndex == (int)TriggerMode.Single ? "单次触发" : "开始触发";
-        _arm.IsEnabled = idle && valid && _triggerMode.SelectedIndex is >= 0 and <= 2
-            && _trigger.SelectedIndex >= 0 && _triggerEdge.SelectedIndex is 0 or 1;
+        int mode = _triggerMode.SelectedIndex;
+        _triggerHoldoff.IsEnabled = idle && (mode is (int)TriggerMode.Auto or (int)TriggerMode.Normal);
+        _arm.Content = mode == (int)TriggerMode.Single ? "单次触发" : "开始触发";
+        _arm.IsEnabled = idle && valid && mode is >= 0 and <= 2
+            && _trigger.SelectedIndex >= 0 && _triggerEdge.SelectedIndex is 0 or 1
+            && (mode == (int)TriggerMode.Single || _triggerHoldoff.SelectedItem is HoldoffPreset);
     }
 
     private void RefreshReviewControls()
@@ -93,9 +109,11 @@ internal sealed partial class ScopeWindow
         if (mode == TriggerMode.Single) _live.ArmSingle(channel, settings);
         else
         {
-            // 每秒最多复制 20 份完整捕获，防止高频边沿反复复制同一段历史。
+            // 50 ms 边沿间隔保护快照复制频率；用户设置的释抑则从这一帧收齐后开始。
             int spacing = (int)Math.Clamp(Math.Ceiling(_live.SampleRate / 20), 1, int.MaxValue);
-            _live.ArmContinuous(channel, settings, spacing);
+            double seconds = ((HoldoffPreset)_triggerHoldoff.SelectedItem!).Seconds;
+            int holdoff = (int)Math.Min(int.MaxValue, Math.Ceiling(seconds * _live.SampleRate));
+            _live.ArmContinuous(channel, settings, spacing, holdoff);
         }
         RefreshTriggerControls();
         RefreshReviewControls();
