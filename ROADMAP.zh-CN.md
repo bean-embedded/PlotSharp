@@ -1,5 +1,7 @@
 # PlotSharp：C# + Avalonia 实时波形控件开发路线图
 
+本页记录示波器应用与等间隔采集的路线及基线。通用曲线库的架构、上位机接入接口和后续里程碑见[通用曲线库设计提案（待评审）](docs/general-plot-design.zh-CN.md)。
+
 **当前已验证**：.NET 11 单通道接口、四通道原子写入/同步冻结、同轴显示与 [三库离屏回放](docs/benchmarks/four-channel-replay.md)。已有 [4 × 1 MSa/s、保留并显示 10 秒的 60 秒原生窗口基线](docs/benchmarks/live-stress.md)。[32 / 512 点分级索引的原生窗口 A/B 测量](docs/benchmarks/indexed-projection.md)已覆盖锁内投影、UI 记录与批次覆盖延迟；后二者仅是 UI 侧指标。[批次唤醒与 Windows 低延迟交换链对照](docs/benchmarks/refresh-latency.md)另有进程级呈现观测；批次到屏幕的对应关系、持续 60 Hz 和 8 小时稳定性仍待验证。
 
 ## 产品边界与成功标准
