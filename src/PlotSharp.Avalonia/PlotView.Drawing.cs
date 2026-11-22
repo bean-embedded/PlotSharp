@@ -16,6 +16,7 @@ public sealed partial class PlotView
     public override void Render(DrawingContext context)
     {
         base.Render(context);
+        BeginStreamRender();
         bool dark = ActualThemeVariant == ThemeVariant.Dark;
         var text = dark ? Brushes.LightGray : Brushes.DimGray;
         var grid = new Pen(dark ? Brushes.DarkSlateGray : Brushes.Gainsboro, 1);

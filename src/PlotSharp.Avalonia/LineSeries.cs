@@ -29,7 +29,7 @@ public sealed class PlotAxis : AvaloniaObject
     public string Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
 }
 
-public enum ViewRangeChangeReason { Programmatic, Fit, Interaction }
+public enum ViewRangeChangeReason { Programmatic, Fit, Interaction, Follow }
 
 public sealed class ViewRangeChangedEventArgs(PlotViewport previous, PlotViewport current, ViewRangeChangeReason reason) : EventArgs
 {
