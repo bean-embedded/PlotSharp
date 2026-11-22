@@ -1,4 +1,4 @@
-# 单独的还原目录保证每次从刚生成的 nupkg 安装相同预发布版本。
+# 单独的还原目录保证每次从刚生成的 nupkg 验证本次打包版本。
 [CmdletBinding()]
 param([string]$OutputDirectory = 'artifacts/packages')
 $ErrorActionPreference = 'Stop'
@@ -24,8 +24,8 @@ try {
     dotnet restore $project @sources --packages $cache -p:NuGetAudit=false "-p:RestoreFallbackFolders=$($shared.Trim())"
     if ($LASTEXITCODE) { throw 'Package-only restore failed' }
     foreach ($id in @('PlotSharp.Core', 'PlotSharp.Avalonia')) {
-        $package = Get-Item (Join-Path $feed "$id.0.1.0-preview.5.nupkg")
-        $installed = Get-Item (Join-Path $cache "$id/0.1.0-preview.5/$($package.Name)")
+        $package = Get-Item (Join-Path $feed "$id.0.1.0.nupkg")
+        $installed = Get-Item (Join-Path $cache "$id/0.1.0/$($package.Name)")
         if ((Get-FileHash $package).Hash -ne (Get-FileHash $installed).Hash) { throw "Unexpected $id package" }
     }
     dotnet run --project $project -c Release --no-restore -- (Join-Path $run 'working-set.csv')

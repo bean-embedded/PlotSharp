@@ -1,0 +1,158 @@
+#nullable enable
+const PlotSharp.Avalonia.WaveformView.HorizontalDivisions = 10 -> int
+const PlotSharp.Avalonia.WaveformView.VerticalDivisions = 6 -> int
+override PlotSharp.Avalonia.ChannelScale.GetHashCode() -> int
+override PlotSharp.Avalonia.PlotView.Render(Avalonia.Media.DrawingContext! context) -> void
+override PlotSharp.Avalonia.SampleCursorReadout.Equals(object? obj) -> bool
+override PlotSharp.Avalonia.SampleCursorReadout.GetHashCode() -> int
+override PlotSharp.Avalonia.SampleCursorReadout.ToString() -> string!
+override PlotSharp.Avalonia.SeriesCursorReading.GetHashCode() -> int
+override PlotSharp.Avalonia.WaveformView.Render(Avalonia.Media.DrawingContext! context) -> void
+PlotSharp.Avalonia.ChannelScale
+PlotSharp.Avalonia.ChannelScale.ChannelScale() -> void
+PlotSharp.Avalonia.ChannelScale.ChannelScale(double UnitsPerDivision, double ZeroOffsetDivisions) -> void
+PlotSharp.Avalonia.ChannelScale.Deconstruct(out double UnitsPerDivision, out double ZeroOffsetDivisions) -> void
+PlotSharp.Avalonia.ChannelScale.Equals(PlotSharp.Avalonia.ChannelScale other) -> bool
+PlotSharp.Avalonia.ChannelScale.UnitsPerDivision.get -> double
+PlotSharp.Avalonia.ChannelScale.UnitsPerDivision.init -> void
+PlotSharp.Avalonia.ChannelScale.ZeroOffsetDivisions.get -> double
+PlotSharp.Avalonia.ChannelScale.ZeroOffsetDivisions.init -> void
+PlotSharp.Avalonia.LineSeries
+PlotSharp.Avalonia.LineSeries.IsVisible.get -> bool
+PlotSharp.Avalonia.LineSeries.IsVisible.set -> void
+PlotSharp.Avalonia.LineSeries.LineSeries() -> void
+PlotSharp.Avalonia.LineSeries.LineSeries(PlotSharp.Core.XySource! source) -> void
+PlotSharp.Avalonia.LineSeries.Name.get -> string!
+PlotSharp.Avalonia.LineSeries.Name.set -> void
+PlotSharp.Avalonia.LineSeries.Source.get -> PlotSharp.Core.XySource?
+PlotSharp.Avalonia.LineSeries.Source.set -> void
+PlotSharp.Avalonia.LineSeries.Stroke.get -> Avalonia.Media.IBrush?
+PlotSharp.Avalonia.LineSeries.Stroke.set -> void
+PlotSharp.Avalonia.LineSeries.StrokeThickness.get -> double
+PlotSharp.Avalonia.LineSeries.StrokeThickness.set -> void
+PlotSharp.Avalonia.LineSeries.UsePeakEnvelope.get -> bool
+PlotSharp.Avalonia.LineSeries.UsePeakEnvelope.set -> void
+PlotSharp.Avalonia.PlotAxis
+PlotSharp.Avalonia.PlotAxis.PlotAxis() -> void
+PlotSharp.Avalonia.PlotAxis.Title.get -> string!
+PlotSharp.Avalonia.PlotAxis.Title.set -> void
+PlotSharp.Avalonia.PlotView
+PlotSharp.Avalonia.PlotView.FitToData() -> void
+PlotSharp.Avalonia.PlotView.FollowLatest(double xSpan) -> void
+PlotSharp.Avalonia.PlotView.IsFollowing.get -> bool
+PlotSharp.Avalonia.PlotView.IsSampleCursorEnabled.get -> bool
+PlotSharp.Avalonia.PlotView.IsSampleCursorEnabled.set -> void
+PlotSharp.Avalonia.PlotView.IsXRangeSelectionEnabled.get -> bool
+PlotSharp.Avalonia.PlotView.IsXRangeSelectionEnabled.set -> void
+PlotSharp.Avalonia.PlotView.PauseFollowing() -> void
+PlotSharp.Avalonia.PlotView.PlotView() -> void
+PlotSharp.Avalonia.PlotView.SampleCursor.get -> PlotSharp.Avalonia.SampleCursorReadout?
+PlotSharp.Avalonia.PlotView.SelectedXRange.get -> PlotSharp.Core.AxisRange?
+PlotSharp.Avalonia.PlotView.SelectedXRange.set -> void
+PlotSharp.Avalonia.PlotView.Series.get -> System.Collections.ObjectModel.ObservableCollection<PlotSharp.Avalonia.LineSeries!>!
+PlotSharp.Avalonia.PlotView.Series.set -> void
+PlotSharp.Avalonia.PlotView.SetViewRange(PlotSharp.Core.PlotViewport range) -> void
+PlotSharp.Avalonia.PlotView.SetXRange(PlotSharp.Core.AxisRange x) -> void
+PlotSharp.Avalonia.PlotView.ShowGrid.get -> bool
+PlotSharp.Avalonia.PlotView.ShowGrid.set -> void
+PlotSharp.Avalonia.PlotView.TryGetDataPosition(Avalonia.Point local, out double x, out double y) -> bool
+PlotSharp.Avalonia.PlotView.ViewRange.get -> PlotSharp.Core.PlotViewport
+PlotSharp.Avalonia.PlotView.ViewRangeChanged -> System.EventHandler<PlotSharp.Avalonia.ViewRangeChangedEventArgs!>?
+PlotSharp.Avalonia.PlotView.XAxis.get -> PlotSharp.Avalonia.PlotAxis!
+PlotSharp.Avalonia.PlotView.XRangeSelected -> System.EventHandler<PlotSharp.Avalonia.XRangeSelectedEventArgs!>?
+PlotSharp.Avalonia.PlotView.YAxis.get -> PlotSharp.Avalonia.PlotAxis!
+PlotSharp.Avalonia.SampleCursorReadout
+PlotSharp.Avalonia.SampleCursorReadout.<Clone>$() -> PlotSharp.Avalonia.SampleCursorReadout!
+PlotSharp.Avalonia.SampleCursorReadout.Deconstruct(out double X, out System.Collections.Immutable.ImmutableArray<PlotSharp.Avalonia.SeriesCursorReading> Readings) -> void
+PlotSharp.Avalonia.SampleCursorReadout.Equals(PlotSharp.Avalonia.SampleCursorReadout? other) -> bool
+PlotSharp.Avalonia.SampleCursorReadout.Readings.get -> System.Collections.Immutable.ImmutableArray<PlotSharp.Avalonia.SeriesCursorReading>
+PlotSharp.Avalonia.SampleCursorReadout.Readings.init -> void
+PlotSharp.Avalonia.SampleCursorReadout.SampleCursorReadout(double X, System.Collections.Immutable.ImmutableArray<PlotSharp.Avalonia.SeriesCursorReading> Readings) -> void
+PlotSharp.Avalonia.SampleCursorReadout.X.get -> double
+PlotSharp.Avalonia.SampleCursorReadout.X.init -> void
+PlotSharp.Avalonia.SeriesCursorReading
+PlotSharp.Avalonia.SeriesCursorReading.Deconstruct(out PlotSharp.Avalonia.LineSeries! Series, out PlotSharp.Core.XySample? Sample, out bool IsGap) -> void
+PlotSharp.Avalonia.SeriesCursorReading.Equals(PlotSharp.Avalonia.SeriesCursorReading other) -> bool
+PlotSharp.Avalonia.SeriesCursorReading.IsGap.get -> bool
+PlotSharp.Avalonia.SeriesCursorReading.IsGap.init -> void
+PlotSharp.Avalonia.SeriesCursorReading.Sample.get -> PlotSharp.Core.XySample?
+PlotSharp.Avalonia.SeriesCursorReading.Sample.init -> void
+PlotSharp.Avalonia.SeriesCursorReading.Series.get -> PlotSharp.Avalonia.LineSeries!
+PlotSharp.Avalonia.SeriesCursorReading.Series.init -> void
+PlotSharp.Avalonia.SeriesCursorReading.SeriesCursorReading() -> void
+PlotSharp.Avalonia.SeriesCursorReading.SeriesCursorReading(PlotSharp.Avalonia.LineSeries! Series, PlotSharp.Core.XySample? Sample, bool IsGap) -> void
+PlotSharp.Avalonia.ViewRangeChangedEventArgs
+PlotSharp.Avalonia.ViewRangeChangedEventArgs.Current.get -> PlotSharp.Core.PlotViewport
+PlotSharp.Avalonia.ViewRangeChangedEventArgs.Previous.get -> PlotSharp.Core.PlotViewport
+PlotSharp.Avalonia.ViewRangeChangedEventArgs.Reason.get -> PlotSharp.Avalonia.ViewRangeChangeReason
+PlotSharp.Avalonia.ViewRangeChangedEventArgs.ViewRangeChangedEventArgs(PlotSharp.Core.PlotViewport previous, PlotSharp.Core.PlotViewport current, PlotSharp.Avalonia.ViewRangeChangeReason reason) -> void
+PlotSharp.Avalonia.ViewRangeChangeReason
+PlotSharp.Avalonia.ViewRangeChangeReason.Fit = 1 -> PlotSharp.Avalonia.ViewRangeChangeReason
+PlotSharp.Avalonia.ViewRangeChangeReason.Follow = 3 -> PlotSharp.Avalonia.ViewRangeChangeReason
+PlotSharp.Avalonia.ViewRangeChangeReason.Interaction = 2 -> PlotSharp.Avalonia.ViewRangeChangeReason
+PlotSharp.Avalonia.ViewRangeChangeReason.Programmatic = 0 -> PlotSharp.Avalonia.ViewRangeChangeReason
+PlotSharp.Avalonia.WaveformView
+PlotSharp.Avalonia.WaveformView.BatchSampleMarkers.get -> bool
+PlotSharp.Avalonia.WaveformView.BatchSampleMarkers.set -> void
+PlotSharp.Avalonia.WaveformView.Cursors.get -> PlotSharp.Core.SampleCursors
+PlotSharp.Avalonia.WaveformView.GetChannelScale(int channel) -> PlotSharp.Avalonia.ChannelScale?
+PlotSharp.Avalonia.WaveformView.IsChannelVisible(int channel) -> bool
+PlotSharp.Avalonia.WaveformView.IsCursorMeasurementEnabled.get -> bool
+PlotSharp.Avalonia.WaveformView.IsCursorMeasurementEnabled.set -> void
+PlotSharp.Avalonia.WaveformView.KeepFollowingOnWheelZoom.get -> bool
+PlotSharp.Avalonia.WaveformView.KeepFollowingOnWheelZoom.set -> void
+PlotSharp.Avalonia.WaveformView.LiveTriggerChannel.get -> int
+PlotSharp.Avalonia.WaveformView.LiveTriggerChannel.set -> void
+PlotSharp.Avalonia.WaveformView.LiveTriggerLevel.get -> float?
+PlotSharp.Avalonia.WaveformView.LiveTriggerLevel.set -> void
+PlotSharp.Avalonia.WaveformView.SetChannelScale(int channel, PlotSharp.Avalonia.ChannelScale? scale) -> void
+PlotSharp.Avalonia.WaveformView.SetChannelVisible(int channel, bool visible) -> void
+PlotSharp.Avalonia.WaveformView.SetTimebase(double secondsPerDivision, long? center = null) -> void
+PlotSharp.Avalonia.WaveformView.SetVerticalRange(double min, double max) -> void
+PlotSharp.Avalonia.WaveformView.SetWindow(long? start, int samples) -> void
+PlotSharp.Avalonia.WaveformView.ShowChannelZeroMarkers.get -> bool
+PlotSharp.Avalonia.WaveformView.ShowChannelZeroMarkers.set -> void
+PlotSharp.Avalonia.WaveformView.ShowGrid.get -> bool
+PlotSharp.Avalonia.WaveformView.ShowGrid.set -> void
+PlotSharp.Avalonia.WaveformView.Source.get -> PlotSharp.Core.IWaveformSource?
+PlotSharp.Avalonia.WaveformView.Source.set -> void
+PlotSharp.Avalonia.WaveformView.TryReadAt(double localX, out long index, out float value) -> bool
+PlotSharp.Avalonia.WaveformView.TryReadFrameAt(double localX, System.Span<float> values, out long index) -> bool
+PlotSharp.Avalonia.WaveformView.VisibleWindow.get -> PlotSharp.Core.SampleWindow
+PlotSharp.Avalonia.WaveformView.WaveformView() -> void
+PlotSharp.Avalonia.XRangeSelectedEventArgs
+PlotSharp.Avalonia.XRangeSelectedEventArgs.Range.get -> PlotSharp.Core.AxisRange
+PlotSharp.Avalonia.XRangeSelectedEventArgs.XRangeSelectedEventArgs(PlotSharp.Core.AxisRange range) -> void
+static PlotSharp.Avalonia.ChannelScale.operator !=(PlotSharp.Avalonia.ChannelScale left, PlotSharp.Avalonia.ChannelScale right) -> bool
+static PlotSharp.Avalonia.ChannelScale.operator ==(PlotSharp.Avalonia.ChannelScale left, PlotSharp.Avalonia.ChannelScale right) -> bool
+static PlotSharp.Avalonia.SampleCursorReadout.operator !=(PlotSharp.Avalonia.SampleCursorReadout? left, PlotSharp.Avalonia.SampleCursorReadout? right) -> bool
+static PlotSharp.Avalonia.SampleCursorReadout.operator ==(PlotSharp.Avalonia.SampleCursorReadout? left, PlotSharp.Avalonia.SampleCursorReadout? right) -> bool
+static PlotSharp.Avalonia.SeriesCursorReading.operator !=(PlotSharp.Avalonia.SeriesCursorReading left, PlotSharp.Avalonia.SeriesCursorReading right) -> bool
+static PlotSharp.Avalonia.SeriesCursorReading.operator ==(PlotSharp.Avalonia.SeriesCursorReading left, PlotSharp.Avalonia.SeriesCursorReading right) -> bool
+static PlotSharp.Avalonia.WaveformView.ChannelBrush(int channel) -> Avalonia.Media.IBrush!
+static readonly PlotSharp.Avalonia.LineSeries.IsVisibleProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.LineSeries.NameProperty -> Avalonia.StyledProperty<string!>!
+static readonly PlotSharp.Avalonia.LineSeries.SourceProperty -> Avalonia.StyledProperty<PlotSharp.Core.XySource?>!
+static readonly PlotSharp.Avalonia.LineSeries.StrokeProperty -> Avalonia.StyledProperty<Avalonia.Media.IBrush?>!
+static readonly PlotSharp.Avalonia.LineSeries.StrokeThicknessProperty -> Avalonia.StyledProperty<double>!
+static readonly PlotSharp.Avalonia.LineSeries.UsePeakEnvelopeProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.PlotAxis.TitleProperty -> Avalonia.StyledProperty<string!>!
+static readonly PlotSharp.Avalonia.PlotView.IsFollowingProperty -> Avalonia.DirectProperty<PlotSharp.Avalonia.PlotView!, bool>!
+static readonly PlotSharp.Avalonia.PlotView.IsSampleCursorEnabledProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.PlotView.IsXRangeSelectionEnabledProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.PlotView.SampleCursorProperty -> Avalonia.DirectProperty<PlotSharp.Avalonia.PlotView!, PlotSharp.Avalonia.SampleCursorReadout?>!
+static readonly PlotSharp.Avalonia.PlotView.SelectedXRangeProperty -> Avalonia.StyledProperty<PlotSharp.Core.AxisRange?>!
+static readonly PlotSharp.Avalonia.PlotView.SeriesProperty -> Avalonia.StyledProperty<System.Collections.ObjectModel.ObservableCollection<PlotSharp.Avalonia.LineSeries!>!>!
+static readonly PlotSharp.Avalonia.PlotView.ShowGridProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.WaveformView.BatchSampleMarkersProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.WaveformView.CursorsProperty -> Avalonia.DirectProperty<PlotSharp.Avalonia.WaveformView!, PlotSharp.Core.SampleCursors>!
+static readonly PlotSharp.Avalonia.WaveformView.IsCursorMeasurementEnabledProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.WaveformView.LiveTriggerChannelProperty -> Avalonia.StyledProperty<int>!
+static readonly PlotSharp.Avalonia.WaveformView.LiveTriggerLevelProperty -> Avalonia.StyledProperty<float?>!
+static readonly PlotSharp.Avalonia.WaveformView.ShowChannelZeroMarkersProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.WaveformView.ShowGridProperty -> Avalonia.StyledProperty<bool>!
+static readonly PlotSharp.Avalonia.WaveformView.SourceProperty -> Avalonia.StyledProperty<PlotSharp.Core.IWaveformSource?>!
+~override PlotSharp.Avalonia.ChannelScale.Equals(object obj) -> bool
+~override PlotSharp.Avalonia.ChannelScale.ToString() -> string
+~override PlotSharp.Avalonia.SeriesCursorReading.Equals(object obj) -> bool
+~override PlotSharp.Avalonia.SeriesCursorReading.ToString() -> string

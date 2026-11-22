@@ -1,0 +1,135 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media;
+using Avalonia.Themes.Fluent;
+using PlotSharp.Avalonia;
+using PlotSharp.Core;
+
+namespace PlotSharp.DesktopDisplay;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Length != 2 || !int.TryParse(args[0], out int seconds) || seconds is < 2 or > 60)
+            throw new ArgumentException("Usage: <seconds 2..60> <new report directory>");
+        var platform = new Win32PlatformOptions();
+        platform.CompositionMode = [Win32CompositionMode.LowLatencyDxgiSwapChain, .. platform.CompositionMode];
+        return AppBuilder.Configure<DisplayApp>().UsePlatformDetect().With(platform).StartWithClassicDesktopLifetime(args);
+    }
+}
+
+public sealed class DisplayApp : Application
+{
+    public override void Initialize() => Styles.Add(new FluentTheme());
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var args = desktop.Args!;
+            var plot = new PlotView { ShowGrid = false, IsHitTestVisible = false };
+            var window = new Window { Title = "PlotSharp · 桌面呈现验收", Content = plot, CanResize = false, Topmost = true,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen, Width = 1000, Height = 700 };
+            window.Opened += async (_, _) =>
+            {
+                try { await Measure(window, plot, int.Parse(args[0]), args[1]); desktop.Shutdown(); }
+                catch (Exception ex) { Console.Error.WriteLine(ex); desktop.Shutdown(1); }
+            };
+            desktop.MainWindow = window;
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private static async Task Measure(Window window, PlotView plot, int seconds, string directory)
+    {
+        const int channels = 4, rate = 1_000_000, capacity = 10 * rate, hz = 60;
+        const bool envelope = true;
+        double scale = window.RenderScaling;
+        window.Width = 90 + 1920 / scale;
+        window.Height = 78 + 1080 / scale;
+        var group = new SynchronizedWaveformBuffer(channels, capacity, rate);
+        for (int c = 0; c < channels; c++) plot.Series.Add(new(UniformChannelSource.FromChannel(group, c)) { UsePeakEnvelope = envelope });
+        plot.SetViewRange(new(new(0, 10), new(-2, 5)));
+        var block = new float[channels * ((rate + hz - 1) / hz)];
+        for (int i = 0; i < block.Length / channels; i++)
+            for (int c = 0; c < channels; c++) block[channels * i + c] = (float)(c + .38 * Math.Sin(i * (.01 + .002 * c)));
+        await Task.Run(() =>
+        {
+            for (int i = 0; i < capacity;)
+            {
+                int count = Math.Min(capacity - i, block.Length / channels);
+                group.AppendInterleaved(block.AsSpan(0, count * channels));
+                i += count;
+            }
+        });
+        var brushes = new (IBrush First, IBrush Second)[4096];
+        for (int n = 0; n < brushes.Length; n++)
+        {
+            byte r = (byte)(8 + 16 * ((n >> 8) & 15)), g = (byte)(8 + 16 * ((n >> 4) & 15)), b = (byte)(8 + 16 * (n & 15));
+            brushes[n] = (new SolidColorBrush(Color.FromRgb(r, g, b)).ToImmutable(),
+                new SolidColorBrush(Color.FromRgb((byte)(255-r), (byte)(255-g), (byte)(255-b))).ToImmutable());
+        }
+        void Mark(int id) { plot.Series[0].Stroke = brushes[id].First; plot.Series[1].Stroke = brushes[id].Second; }
+        Mark(0);
+        // 两路曲线本身携带互补色批号。颜色和横轴右端在一次 UI 调用内更新，由同一次 PlotView.Render 记录。
+        plot.ViewRangeChanged += (_, e) =>
+        {
+            long index = (long)Math.Round(e.Current.X.Max * rate);
+            int id = (int)Math.Round((index + 1 - capacity) * (double)hz / rate);
+            Mark(id);
+        };
+        plot.FollowLatest(10);
+        await Task.Delay(300);
+        int width = (int)Math.Round((plot.Bounds.Width - 90) * scale), height = (int)Math.Round((plot.Bounds.Height - 78) * scale);
+        if (width != 1920 || height != 1080) throw new InvalidOperationException($"Observed plot {width} x {height}");
+        PixelPoint ProbePixel(double y) => plot.PointToScreen(new(68 + (plot.Bounds.Width-90)*.5, 26 + (5-y)/7*(plot.Bounds.Height-78)));
+        var firstPixel = ProbePixel(0); var secondPixel = ProbePixel(1);
+        Directory.CreateDirectory(directory);
+        void Save(string name, object value)
+        {
+            string path = Path.Combine(directory, name);
+            using (var file = new FileStream(path + ".tmp", FileMode.CreateNew)) JsonSerializer.Serialize(file, value);
+            File.Move(path + ".tmp", path);
+        }
+        Save("positions.json", new { x = firstPixel.X, y0 = firstPixel.Y, y1 = secondPixel.Y, width, height, scale, pid = Environment.ProcessId });
+        // 观察器读到预填画面的 0 号色后才启动计时，避免把启动延迟或错误输出算成首帧。
+        var wait = Stopwatch.StartNew();
+        while (!File.Exists(Path.Combine(directory,"observer.ready")))
+        {
+            if (wait.Elapsed.TotalSeconds > 30) throw new TimeoutException("Desktop observer did not see the calibration colours.");
+            await Task.Delay(25);
+        }
+        var timings = new List<(long Qpc, double Ms)>();
+        using var meter = new MeterListener();
+        meter.InstrumentPublished = (i, l) => { if (i.Name == "plotsharp.xy.render.duration") l.EnableMeasurementEvents(i); };
+        meter.SetMeasurementEventCallback<double>((_, ms, _, _) => timings.Add((Stopwatch.GetTimestamp(),ms)));
+        meter.Start();
+        int warmup = hz * 2, frames = seconds * hz;
+        long[] ready = new long[1 + warmup + frames];
+        await Task.Run(() =>
+        {
+            long epoch = Stopwatch.GetTimestamp();
+            for (int n = 1; n < ready.Length; n++)
+            {
+                long due = epoch + n * Stopwatch.Frequency / hz;
+                while (Stopwatch.GetTimestamp() < due)
+                {
+                    if (Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),due).TotalMilliseconds > 2) Thread.Sleep(1);
+                    else Thread.SpinWait(48);
+                }
+                int count = (int)(n * (long)rate / hz - (n - 1L) * rate / hz);
+                ready[n] = Stopwatch.GetTimestamp();
+                group.AppendInterleaved(block.AsSpan(0, count * channels));
+            }
+        });
+        await Task.Delay(350);
+        Save("batches.json", new { warmup, frames, width, height, rate, hz, channels, capacity, envelope, frequency = Stopwatch.Frequency, ready,
+            render = timings.Select(t => new { qpc = t.Qpc, ms = t.Ms }).ToArray() });
+    }
+}

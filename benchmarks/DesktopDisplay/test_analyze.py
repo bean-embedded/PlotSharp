@@ -1,0 +1,43 @@
+import unittest
+
+from analyze import acceptance, analyze
+
+
+class DesktopAnalysisTests(unittest.TestCase):
+    def setUp(self):
+        # One batch per second, ten seconds of retained signal, one warm-up batch.
+        self.data = dict(ready=list(range(0, 15000, 1000)), warmup=1, frames=13,
+                         hz=1, rate=100, frequency=1000, render=[])
+
+    def test_skipped_colours_are_counted_only_if_the_entire_batch_survives(self):
+        rows = [dict(qpc=14003, id=14)]
+        result = analyze(self.data, rows, 'gdi')
+        self.assertEqual(result['distinctObserved'], 1)
+        self.assertEqual(result['notCovered'], 3)
+        self.assertEqual(result['readyToIdenticalP95Ms'], 3)
+        self.assertEqual(result['readyToCoveredP95Ms'], 9003)
+
+    def test_impossible_or_reversed_batches_are_rejected(self):
+        for rows in ([dict(qpc=1999, id=2)], [dict(qpc=3001, id=3), dict(qpc=3100, id=2)]):
+            with self.assertRaises(ValueError):
+                analyze(self.data, rows, 'gdi')
+
+    def test_invalid_colour_after_last_append_before_last_display_is_counted(self):
+        rows = [dict(qpc=13001, id=13), dict(qpc=14001, id=-1), dict(qpc=14002, id=14)]
+        self.assertEqual(analyze(self.data, rows, 'gdi')['invalidColourReads'], 1)
+
+    def test_formal_acceptance_needs_three_measurements_from_the_same_full_run(self):
+        load = dict(width=1920, height=1080, frames=3600, rate=1_000_000, hz=60, channels=4,
+                    capacity=10_000_000, envelope=True)
+        valid = dict(panelHz=60, method='gdi', invalidColourReads=0, notCovered=0, unobservedPercent=0,
+                     distinctObserved=3600, uiRecords=3599, uiRecordP95Ms=12, readyToCoveredP95Ms=50,
+                     present={'unknown': 0, 'missedPercent': .99})
+        log = 'Stopped recording.'
+        self.assertEqual(acceptance(load, valid, load, log), [])
+        for change in [dict(present={}), dict(present={'unknown': 0, 'missedPercent': 1}),
+                       dict(panelHz=120), dict(notCovered=1), dict(invalidColourReads=1),
+                       dict(uiRecords=1), dict(unobservedPercent=96), dict(readyToCoveredP95Ms=50.1)]:
+            with self.subTest(change=change):
+                self.assertTrue(acceptance(load, valid | change, load, log))
+        self.assertTrue(acceptance(load, valid, load, 'warning: 825546 ETW events were lost.\n' + log))
+        self.assertTrue(acceptance(load, valid, load, 'Started recording.'))

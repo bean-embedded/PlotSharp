@@ -4,7 +4,7 @@
 
 ## 用包接入
 
-从主线 GitHub Actions 成功构建的 `PlotSharp-preview` 产物中解压两个 NuGet 包到同一目录，把该目录添加为 NuGet 源，再在 .NET 11 窗口项目安装 `PlotSharp.Avalonia`。预发布版本为 `0.1.0-preview.5`。纯采集服务可单独安装 `PlotSharp.Core`。[公共接口、线程与内存说明](docs/integration.md)
+从主线 GitHub Actions 成功构建的 `PlotSharp-0.1.0` 产物中解压两个 NuGet 包到同一目录，把该目录添加为 NuGet 源，再在 .NET 11 窗口项目安装 `PlotSharp.Avalonia`。稳定版本为 `0.1.0`。纯采集服务可单独安装 `PlotSharp.Core`。[公共接口、线程与内存说明](docs/integration.md)
 
 从源码复验打包时，先执行 `dotnet build PlotSharp.sln -c Release`，再在 PowerShell 运行 `./tests/PackageConsumer/Verify.ps1`。独立宿主从生成的包还原，录制进程工作集到 CSV，关闭采集窗口后重开回放并核对原始读数。
 
@@ -156,6 +156,8 @@ group.ArmSingle(channel: 1, trigger);
 - **线程与内存**：追加和实时查询按操作加锁，保证单帧一致；冻结/触发时会在锁内复制所需历史。对于极长窗口或超大单批写入，两者可能互相等待。需要稳定回看的数据必须先冻结，活跃环形缓冲中的旧样本终会覆盖。同组通道由设备提供相同时钟的完整采样帧；不支持把异步设备自动对时。全览投影在锁内使用摘要。已证明严格单调、恒定或全缺样的块即使被像素列切开也不用逐点扫描；这不是无锁读取；[索引优化前后的锁内耗时与内存账本](docs/benchmarks/indexed-projection.md)。
 
 ## 测试和性能探针
+
+0.1.0 的包验证、60 Hz 实显指标、四路连续采集的复跑方法及当前实测范围见 [Windows 验收记录](docs/benchmarks/v010-acceptance.md)。
 
 ```sh
 dotnet build PlotSharp.sln -c Release

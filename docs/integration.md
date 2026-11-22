@@ -2,6 +2,10 @@
 
 面向 .NET 11 和 Avalonia 12.1.4。UI 项目引用 `PlotSharp.Avalonia`，它会自动引入 `PlotSharp.Core`。仅采集、存储和查询数据的服务可以单独引用 Core。
 
+## 0.1.x 公共 API 契约
+
+`0.1.0` 定版的公共声明分别收录在 [Core 清单](../src/PlotSharp.Core/PublicAPI.Shipped.txt) 与 [Avalonia 清单](../src/PlotSharp.Avalonia/PublicAPI.Shipped.txt)。清单覆盖类型、成员、参数、返回类型与可空标注。补丁版本保留这些签名以及下文的采样顺序、批次所有权、区间与线程约定。新声明进入各项目的 `PublicAPI.Unshipped.txt`，发版时更新已发布清单。变更已有契约需要单独说明版本和迁移方式。CI 编译两个库时校验清单，并从刚打的 NuGet 包还原独立窗口程序、录制数据再回放。
+
 ## 三种数据来源
 
 | 数据来源 | 创建与写入 | 原始读数与所有权 |

@@ -1,0 +1,231 @@
+#nullable enable
+override PlotSharp.Core.AxisRange.GetHashCode() -> int
+override PlotSharp.Core.CursorMeasurement.GetHashCode() -> int
+override PlotSharp.Core.PlotViewport.GetHashCode() -> int
+override PlotSharp.Core.SampleCursors.GetHashCode() -> int
+override PlotSharp.Core.SampleWindow.GetHashCode() -> int
+override PlotSharp.Core.SingleTrigger.GetHashCode() -> int
+override PlotSharp.Core.SourceStatistics.GetHashCode() -> int
+override PlotSharp.Core.TracePoint.GetHashCode() -> int
+override PlotSharp.Core.XyCapture.Equals(object? obj) -> bool
+override PlotSharp.Core.XyCapture.GetHashCode() -> int
+override PlotSharp.Core.XyCapture.ToString() -> string!
+override PlotSharp.Core.XySample.GetHashCode() -> int
+PlotSharp.Core.AxisRange
+PlotSharp.Core.AxisRange.AxisRange() -> void
+PlotSharp.Core.AxisRange.AxisRange(double min, double max) -> void
+PlotSharp.Core.AxisRange.Equals(PlotSharp.Core.AxisRange other) -> bool
+PlotSharp.Core.AxisRange.Max.get -> double
+PlotSharp.Core.AxisRange.Min.get -> double
+PlotSharp.Core.AxisRange.Span.get -> double
+PlotSharp.Core.CursorMeasurement
+PlotSharp.Core.CursorMeasurement.CursorMeasurement() -> void
+PlotSharp.Core.CursorMeasurement.CursorMeasurement(float? ValueA, float? ValueB, double? DeltaSeconds) -> void
+PlotSharp.Core.CursorMeasurement.Deconstruct(out float? ValueA, out float? ValueB, out double? DeltaSeconds) -> void
+PlotSharp.Core.CursorMeasurement.DeltaSeconds.get -> double?
+PlotSharp.Core.CursorMeasurement.DeltaSeconds.init -> void
+PlotSharp.Core.CursorMeasurement.DeltaValue.get -> double?
+PlotSharp.Core.CursorMeasurement.Equals(PlotSharp.Core.CursorMeasurement other) -> bool
+PlotSharp.Core.CursorMeasurement.ReciprocalHz.get -> double?
+PlotSharp.Core.CursorMeasurement.ValueA.get -> float?
+PlotSharp.Core.CursorMeasurement.ValueA.init -> void
+PlotSharp.Core.CursorMeasurement.ValueB.get -> float?
+PlotSharp.Core.CursorMeasurement.ValueB.init -> void
+PlotSharp.Core.FrozenWaveform
+PlotSharp.Core.FrozenWaveform.Available.get -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.FrozenWaveform.Measure(PlotSharp.Core.SampleCursors cursors) -> PlotSharp.Core.CursorMeasurement
+PlotSharp.Core.FrozenWaveform.Project(long? start, int count, int pixelWidth, System.Collections.Generic.List<PlotSharp.Core.TracePoint>! destination) -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.FrozenWaveform.SampleRate.get -> double
+PlotSharp.Core.FrozenWaveform.TriggerIndex.get -> long?
+PlotSharp.Core.FrozenWaveform.TriggerSettings.get -> PlotSharp.Core.SingleTrigger?
+PlotSharp.Core.FrozenWaveform.TryRead(long index, out float value) -> bool
+PlotSharp.Core.FrozenWaveformGroup
+PlotSharp.Core.FrozenWaveformGroup.Measure(PlotSharp.Core.SampleCursors cursors, int channel = 0) -> PlotSharp.Core.CursorMeasurement
+PlotSharp.Core.FrozenWaveformGroup.TriggerChannel.get -> int?
+PlotSharp.Core.FrozenWaveformGroup.TriggerIndex.get -> long?
+PlotSharp.Core.FrozenWaveformGroup.TriggerSettings.get -> PlotSharp.Core.SingleTrigger?
+PlotSharp.Core.IWaveformSource
+PlotSharp.Core.IWaveformSource.Available.get -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.IWaveformSource.Project(long? start, int count, int pixelWidth, System.Collections.Generic.List<PlotSharp.Core.TracePoint>! destination) -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.IWaveformSource.SampleRate.get -> double
+PlotSharp.Core.IWaveformSource.TryRead(long index, out float value) -> bool
+PlotSharp.Core.IWaveformUpdateSource
+PlotSharp.Core.IWaveformUpdateSource.SamplesAppended -> System.Action?
+PlotSharp.Core.PlotViewport
+PlotSharp.Core.PlotViewport.Deconstruct(out PlotSharp.Core.AxisRange X, out PlotSharp.Core.AxisRange Y) -> void
+PlotSharp.Core.PlotViewport.Equals(PlotSharp.Core.PlotViewport other) -> bool
+PlotSharp.Core.PlotViewport.PlotViewport() -> void
+PlotSharp.Core.PlotViewport.PlotViewport(PlotSharp.Core.AxisRange X, PlotSharp.Core.AxisRange Y) -> void
+PlotSharp.Core.PlotViewport.X.get -> PlotSharp.Core.AxisRange
+PlotSharp.Core.PlotViewport.X.init -> void
+PlotSharp.Core.PlotViewport.Y.get -> PlotSharp.Core.AxisRange
+PlotSharp.Core.PlotViewport.Y.init -> void
+PlotSharp.Core.SampleCursors
+PlotSharp.Core.SampleCursors.A.get -> long?
+PlotSharp.Core.SampleCursors.A.init -> void
+PlotSharp.Core.SampleCursors.B.get -> long?
+PlotSharp.Core.SampleCursors.B.init -> void
+PlotSharp.Core.SampleCursors.Deconstruct(out long? A, out long? B) -> void
+PlotSharp.Core.SampleCursors.Equals(PlotSharp.Core.SampleCursors other) -> bool
+PlotSharp.Core.SampleCursors.SampleCursors() -> void
+PlotSharp.Core.SampleCursors.SampleCursors(long? A, long? B) -> void
+PlotSharp.Core.SampleWindow
+PlotSharp.Core.SampleWindow.Count.get -> int
+PlotSharp.Core.SampleWindow.Count.init -> void
+PlotSharp.Core.SampleWindow.Deconstruct(out long Start, out int Count) -> void
+PlotSharp.Core.SampleWindow.End.get -> long
+PlotSharp.Core.SampleWindow.Equals(PlotSharp.Core.SampleWindow other) -> bool
+PlotSharp.Core.SampleWindow.SampleWindow() -> void
+PlotSharp.Core.SampleWindow.SampleWindow(long Start, int Count) -> void
+PlotSharp.Core.SampleWindow.Start.get -> long
+PlotSharp.Core.SampleWindow.Start.init -> void
+PlotSharp.Core.SingleTrigger
+PlotSharp.Core.SingleTrigger.After.get -> int
+PlotSharp.Core.SingleTrigger.After.init -> void
+PlotSharp.Core.SingleTrigger.Before.get -> int
+PlotSharp.Core.SingleTrigger.Before.init -> void
+PlotSharp.Core.SingleTrigger.Deconstruct(out float Level, out int Before, out int After, out PlotSharp.Core.TriggerEdge Edge) -> void
+PlotSharp.Core.SingleTrigger.Edge.get -> PlotSharp.Core.TriggerEdge
+PlotSharp.Core.SingleTrigger.Edge.init -> void
+PlotSharp.Core.SingleTrigger.Equals(PlotSharp.Core.SingleTrigger other) -> bool
+PlotSharp.Core.SingleTrigger.Level.get -> float
+PlotSharp.Core.SingleTrigger.Level.init -> void
+PlotSharp.Core.SingleTrigger.SingleTrigger() -> void
+PlotSharp.Core.SingleTrigger.SingleTrigger(float Level, int Before, int After, PlotSharp.Core.TriggerEdge Edge = PlotSharp.Core.TriggerEdge.Rising) -> void
+PlotSharp.Core.SourceStatistics
+PlotSharp.Core.SourceStatistics.Deconstruct(out long TotalAccepted, out int RetainedCount, out long EvictedCount, out (double Min, double Max)? RetainedXRange) -> void
+PlotSharp.Core.SourceStatistics.Equals(PlotSharp.Core.SourceStatistics other) -> bool
+PlotSharp.Core.SourceStatistics.EvictedCount.get -> long
+PlotSharp.Core.SourceStatistics.EvictedCount.init -> void
+PlotSharp.Core.SourceStatistics.RetainedCount.get -> int
+PlotSharp.Core.SourceStatistics.RetainedCount.init -> void
+PlotSharp.Core.SourceStatistics.RetainedXRange.get -> (double Min, double Max)?
+PlotSharp.Core.SourceStatistics.RetainedXRange.init -> void
+PlotSharp.Core.SourceStatistics.SourceStatistics() -> void
+PlotSharp.Core.SourceStatistics.SourceStatistics(long TotalAccepted, int RetainedCount, long EvictedCount, (double Min, double Max)? RetainedXRange) -> void
+PlotSharp.Core.SourceStatistics.TotalAccepted.get -> long
+PlotSharp.Core.SourceStatistics.TotalAccepted.init -> void
+PlotSharp.Core.StaticXySource
+PlotSharp.Core.StaticXySource.Count.get -> int
+PlotSharp.Core.StaticXySource.FindRange(PlotSharp.Core.AxisRange x) -> System.Range
+PlotSharp.Core.StaticXySource.StaticXySource(System.ReadOnlySpan<double> x, System.ReadOnlySpan<double> y) -> void
+PlotSharp.Core.StaticXySource.StaticXySource(System.ReadOnlySpan<PlotSharp.Core.XySample> samples) -> void
+PlotSharp.Core.StaticXySource.this[int index].get -> PlotSharp.Core.XySample
+PlotSharp.Core.StreamingXySource
+PlotSharp.Core.StreamingXySource.Append(System.ReadOnlySpan<double> x, System.ReadOnlySpan<double> y, bool breakBeforeFirst = false) -> void
+PlotSharp.Core.StreamingXySource.Append(System.ReadOnlySpan<PlotSharp.Core.XySample> samples) -> void
+PlotSharp.Core.StreamingXySource.Capacity.get -> int
+PlotSharp.Core.StreamingXySource.CaptureRange(PlotSharp.Core.AxisRange x) -> PlotSharp.Core.XyCapture!
+PlotSharp.Core.StreamingXySource.GetStatistics() -> PlotSharp.Core.SourceStatistics
+PlotSharp.Core.StreamingXySource.StreamingXySource(int capacity) -> void
+PlotSharp.Core.SynchronizedWaveformBuffer
+PlotSharp.Core.SynchronizedWaveformBuffer.AppendInterleaved(System.ReadOnlySpan<float> samples) -> void
+PlotSharp.Core.SynchronizedWaveformBuffer.ArmContinuous(int channel, PlotSharp.Core.SingleTrigger trigger, int minimumTriggerSpacing) -> void
+PlotSharp.Core.SynchronizedWaveformBuffer.ArmContinuous(int channel, PlotSharp.Core.SingleTrigger trigger, int minimumTriggerSpacing, int holdoffSamples) -> void
+PlotSharp.Core.SynchronizedWaveformBuffer.ArmSingle(int channel, PlotSharp.Core.SingleTrigger trigger) -> void
+PlotSharp.Core.SynchronizedWaveformBuffer.CancelSingle() -> void
+PlotSharp.Core.SynchronizedWaveformBuffer.CancelTrigger() -> void
+PlotSharp.Core.SynchronizedWaveformBuffer.Capacity.get -> int
+PlotSharp.Core.SynchronizedWaveformBuffer.Capture.get -> PlotSharp.Core.FrozenWaveformGroup?
+PlotSharp.Core.SynchronizedWaveformBuffer.Freeze() -> PlotSharp.Core.FrozenWaveformGroup!
+PlotSharp.Core.SynchronizedWaveformBuffer.SamplesAppended -> System.Action?
+PlotSharp.Core.SynchronizedWaveformBuffer.SynchronizedWaveformBuffer(int channelCount, int capacity, double sampleRate) -> void
+PlotSharp.Core.TracePoint
+PlotSharp.Core.TracePoint.Deconstruct(out long Index, out float Value, out bool StartsSegment) -> void
+PlotSharp.Core.TracePoint.Equals(PlotSharp.Core.TracePoint other) -> bool
+PlotSharp.Core.TracePoint.Index.get -> long
+PlotSharp.Core.TracePoint.Index.init -> void
+PlotSharp.Core.TracePoint.StartsSegment.get -> bool
+PlotSharp.Core.TracePoint.StartsSegment.init -> void
+PlotSharp.Core.TracePoint.TracePoint() -> void
+PlotSharp.Core.TracePoint.TracePoint(long Index, float Value, bool StartsSegment) -> void
+PlotSharp.Core.TracePoint.Value.get -> float
+PlotSharp.Core.TracePoint.Value.init -> void
+PlotSharp.Core.TriggerEdge
+PlotSharp.Core.TriggerEdge.Falling = 1 -> PlotSharp.Core.TriggerEdge
+PlotSharp.Core.TriggerEdge.Rising = 0 -> PlotSharp.Core.TriggerEdge
+PlotSharp.Core.UniformChannelSource
+PlotSharp.Core.WaveformBuffer
+PlotSharp.Core.WaveformBuffer.Append(System.ReadOnlySpan<float> samples) -> void
+PlotSharp.Core.WaveformBuffer.ArmSingle(PlotSharp.Core.SingleTrigger trigger) -> void
+PlotSharp.Core.WaveformBuffer.Available.get -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.WaveformBuffer.CancelSingle() -> void
+PlotSharp.Core.WaveformBuffer.Capacity.get -> int
+PlotSharp.Core.WaveformBuffer.Capture.get -> PlotSharp.Core.FrozenWaveform?
+PlotSharp.Core.WaveformBuffer.Freeze() -> PlotSharp.Core.FrozenWaveform!
+PlotSharp.Core.WaveformBuffer.Project(long? start, int count, int pixelWidth, System.Collections.Generic.List<PlotSharp.Core.TracePoint>! destination) -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.WaveformBuffer.SampleRate.get -> double
+PlotSharp.Core.WaveformBuffer.SamplesAppended -> System.Action?
+PlotSharp.Core.WaveformBuffer.TryRead(long index, out float value) -> bool
+PlotSharp.Core.WaveformBuffer.WaveformBuffer(int capacity, double sampleRate) -> void
+PlotSharp.Core.WaveformGroup
+PlotSharp.Core.WaveformGroup.Available.get -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.WaveformGroup.ChannelCount.get -> int
+PlotSharp.Core.WaveformGroup.Project(long? start, int count, int pixelWidth, System.Collections.Generic.List<PlotSharp.Core.TracePoint>! destination) -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.WaveformGroup.ProjectChannels(long? start, int count, int pixelWidth, System.ReadOnlySpan<System.Collections.Generic.List<PlotSharp.Core.TracePoint>?> destinations) -> PlotSharp.Core.SampleWindow
+PlotSharp.Core.WaveformGroup.SampleRate.get -> double
+PlotSharp.Core.WaveformGroup.TryRead(long index, out float value) -> bool
+PlotSharp.Core.WaveformGroup.TryReadFrame(long index, System.Span<float> values) -> bool
+PlotSharp.Core.XyCapture
+PlotSharp.Core.XyCapture.<Clone>$() -> PlotSharp.Core.XyCapture!
+PlotSharp.Core.XyCapture.Deconstruct(out PlotSharp.Core.AxisRange RequestedRange, out PlotSharp.Core.StaticXySource! Samples, out PlotSharp.Core.SourceStatistics Statistics) -> void
+PlotSharp.Core.XyCapture.Equals(PlotSharp.Core.XyCapture? other) -> bool
+PlotSharp.Core.XyCapture.RequestedRange.get -> PlotSharp.Core.AxisRange
+PlotSharp.Core.XyCapture.RequestedRange.init -> void
+PlotSharp.Core.XyCapture.Samples.get -> PlotSharp.Core.StaticXySource!
+PlotSharp.Core.XyCapture.Samples.init -> void
+PlotSharp.Core.XyCapture.Statistics.get -> PlotSharp.Core.SourceStatistics
+PlotSharp.Core.XyCapture.Statistics.init -> void
+PlotSharp.Core.XyCapture.XyCapture(PlotSharp.Core.AxisRange RequestedRange, PlotSharp.Core.StaticXySource! Samples, PlotSharp.Core.SourceStatistics Statistics) -> void
+PlotSharp.Core.XySample
+PlotSharp.Core.XySample.BreakBefore.get -> bool
+PlotSharp.Core.XySample.BreakBefore.init -> void
+PlotSharp.Core.XySample.Deconstruct(out double X, out double Y, out bool BreakBefore) -> void
+PlotSharp.Core.XySample.Equals(PlotSharp.Core.XySample other) -> bool
+PlotSharp.Core.XySample.X.get -> double
+PlotSharp.Core.XySample.X.init -> void
+PlotSharp.Core.XySample.XySample() -> void
+PlotSharp.Core.XySample.XySample(double X, double Y, bool BreakBefore = false) -> void
+PlotSharp.Core.XySample.Y.get -> double
+PlotSharp.Core.XySample.Y.init -> void
+PlotSharp.Core.XySource
+static PlotSharp.Core.AxisRange.operator !=(PlotSharp.Core.AxisRange left, PlotSharp.Core.AxisRange right) -> bool
+static PlotSharp.Core.AxisRange.operator ==(PlotSharp.Core.AxisRange left, PlotSharp.Core.AxisRange right) -> bool
+static PlotSharp.Core.CursorMeasurement.operator !=(PlotSharp.Core.CursorMeasurement left, PlotSharp.Core.CursorMeasurement right) -> bool
+static PlotSharp.Core.CursorMeasurement.operator ==(PlotSharp.Core.CursorMeasurement left, PlotSharp.Core.CursorMeasurement right) -> bool
+static PlotSharp.Core.PlotViewport.operator !=(PlotSharp.Core.PlotViewport left, PlotSharp.Core.PlotViewport right) -> bool
+static PlotSharp.Core.PlotViewport.operator ==(PlotSharp.Core.PlotViewport left, PlotSharp.Core.PlotViewport right) -> bool
+static PlotSharp.Core.SampleCursors.operator !=(PlotSharp.Core.SampleCursors left, PlotSharp.Core.SampleCursors right) -> bool
+static PlotSharp.Core.SampleCursors.operator ==(PlotSharp.Core.SampleCursors left, PlotSharp.Core.SampleCursors right) -> bool
+static PlotSharp.Core.SampleWindow.operator !=(PlotSharp.Core.SampleWindow left, PlotSharp.Core.SampleWindow right) -> bool
+static PlotSharp.Core.SampleWindow.operator ==(PlotSharp.Core.SampleWindow left, PlotSharp.Core.SampleWindow right) -> bool
+static PlotSharp.Core.SingleTrigger.operator !=(PlotSharp.Core.SingleTrigger left, PlotSharp.Core.SingleTrigger right) -> bool
+static PlotSharp.Core.SingleTrigger.operator ==(PlotSharp.Core.SingleTrigger left, PlotSharp.Core.SingleTrigger right) -> bool
+static PlotSharp.Core.SourceStatistics.operator !=(PlotSharp.Core.SourceStatistics left, PlotSharp.Core.SourceStatistics right) -> bool
+static PlotSharp.Core.SourceStatistics.operator ==(PlotSharp.Core.SourceStatistics left, PlotSharp.Core.SourceStatistics right) -> bool
+static PlotSharp.Core.TracePoint.operator !=(PlotSharp.Core.TracePoint left, PlotSharp.Core.TracePoint right) -> bool
+static PlotSharp.Core.TracePoint.operator ==(PlotSharp.Core.TracePoint left, PlotSharp.Core.TracePoint right) -> bool
+static PlotSharp.Core.UniformChannelSource.FromChannel(PlotSharp.Core.WaveformGroup! group, int channel, double xAtIndexZero = 0) -> PlotSharp.Core.UniformChannelSource!
+static PlotSharp.Core.XyCapture.operator !=(PlotSharp.Core.XyCapture? left, PlotSharp.Core.XyCapture? right) -> bool
+static PlotSharp.Core.XyCapture.operator ==(PlotSharp.Core.XyCapture? left, PlotSharp.Core.XyCapture? right) -> bool
+static PlotSharp.Core.XySample.operator !=(PlotSharp.Core.XySample left, PlotSharp.Core.XySample right) -> bool
+static PlotSharp.Core.XySample.operator ==(PlotSharp.Core.XySample left, PlotSharp.Core.XySample right) -> bool
+virtual PlotSharp.Core.XySource.TryGetNearestSample(double x, out PlotSharp.Core.XySample sample) -> bool
+~override PlotSharp.Core.AxisRange.Equals(object obj) -> bool
+~override PlotSharp.Core.AxisRange.ToString() -> string
+~override PlotSharp.Core.CursorMeasurement.Equals(object obj) -> bool
+~override PlotSharp.Core.CursorMeasurement.ToString() -> string
+~override PlotSharp.Core.PlotViewport.Equals(object obj) -> bool
+~override PlotSharp.Core.PlotViewport.ToString() -> string
+~override PlotSharp.Core.SampleCursors.Equals(object obj) -> bool
+~override PlotSharp.Core.SampleCursors.ToString() -> string
+~override PlotSharp.Core.SampleWindow.Equals(object obj) -> bool
+~override PlotSharp.Core.SampleWindow.ToString() -> string
+~override PlotSharp.Core.SingleTrigger.Equals(object obj) -> bool
+~override PlotSharp.Core.SingleTrigger.ToString() -> string
+~override PlotSharp.Core.SourceStatistics.Equals(object obj) -> bool
+~override PlotSharp.Core.SourceStatistics.ToString() -> string
+~override PlotSharp.Core.TracePoint.Equals(object obj) -> bool
+~override PlotSharp.Core.TracePoint.ToString() -> string
+~override PlotSharp.Core.XySample.Equals(object obj) -> bool
+~override PlotSharp.Core.XySample.ToString() -> string

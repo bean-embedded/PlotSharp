@@ -128,17 +128,33 @@ public sealed class UniformChannelSource : XySource, ILiveXySource
             while (start < end)
             {
                 double col = XyWindow.Column(X(start), range, columns);
-                long lo = start + 1, hi = end;
-                while (lo < hi)
-                {
-                    long mid = lo + (hi - lo) / 2;
-                    if (XyWindow.Column(X(mid), range, columns) <= col) lo = mid + 1;
-                    else hi = mid;
-                }
-                _store.ProjectColumn(start, lo, _points, ref newSegment);
-                start = lo;
+                long next = NextColumn(start, end, col, range, columns);
+                _store.ProjectColumn(start, next, _points, ref newSegment);
+                start = next;
             }
         }
         foreach (var p in _points) result.Add(new(X(p.Index), p.Value, p.StartsSegment));
+    }
+
+    private long NextColumn(long start, long end, double column, AxisRange range, int columns)
+    {
+        // 等间隔数据可以直接反算列末。仍按正向映射验证前后两点，同 X 或大原点的舍入不会改变分列。
+        double boundaryX = double.Lerp(range.Min, range.Max, (column + 1) / columns);
+        double guess = Math.Ceiling((boundaryX - _origin) * Group.SampleRate);
+        long lo = start + 1, hi = end;
+        if (double.IsFinite(guess))
+        {
+            long candidate = guess >= end ? end : guess <= lo ? lo : (long)guess;
+            if (candidate < end && XyWindow.Column(X(candidate), range, columns) <= column) lo = candidate + 1;
+            else if (XyWindow.Column(X(candidate - 1), range, columns) <= column) return candidate;
+            else hi = candidate - 1;
+        }
+        while (lo < hi)
+        {
+            long mid = lo + (hi - lo) / 2;
+            if (XyWindow.Column(X(mid), range, columns) <= column) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
     }
 }
