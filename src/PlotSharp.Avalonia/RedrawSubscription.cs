@@ -6,19 +6,22 @@ namespace PlotSharp.Avalonia;
 internal sealed class RedrawSubscription : IDisposable
 {
     private const int Idle = 0, Queued = 1, Requested = 2, Disposed = 3;
-    private readonly IWaveformUpdateSource _source;
+    private readonly Action<Action> _unsubscribe;
     private readonly Action<Action> _post;
     private readonly Action _request, _dispatch;
     private int _state;
 
     public RedrawSubscription(IWaveformUpdateSource source, Action<Action> post, Action request)
+        : this(handler => source.SamplesAppended += handler, handler => source.SamplesAppended -= handler, post, request) { }
+
+    public RedrawSubscription(Action<Action> subscribe, Action<Action> unsubscribe, Action<Action> post, Action request)
     {
-        _source = source; _post = post; _request = request;
+        _unsubscribe = unsubscribe; _post = post; _request = request;
         _dispatch = Dispatch; // 缓存回调，不为每次唤醒创建闭包。
-        source.SamplesAppended += Wake;
+        subscribe(Wake);
     }
 
-    private void Wake()
+    internal void Wake()
     {
         // 任意写入线程：同一屏还没开始绘制时，再多批次也只占一个 UI 队列项。
         if (Interlocked.CompareExchange(ref _state, Queued, Idle) == Idle) _post(_dispatch);
@@ -36,6 +39,6 @@ internal sealed class RedrawSubscription : IDisposable
     public void Dispose()
     {
         Interlocked.Exchange(ref _state, Disposed);
-        _source.SamplesAppended -= Wake;
+        _unsubscribe(Wake);
     }
 }

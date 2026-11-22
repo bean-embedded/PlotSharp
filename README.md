@@ -8,9 +8,26 @@
 dotnet run --project samples/PlotSharp.SerialMonitor -c Release
 ```
 
-打开窗口即连接内置模拟设备。三路信号分别按 100、50、25 Hz 生成 ASCII 行（通道号、相对秒、电压），经过分块和解帧后显示在同一坐标系上。底部显示收到的字节数、有效帧数和最后一帧。本例在 UI 定时器上每 100 ms 推进一次模拟设备时间，每路最多保留 600 点，以静态快照刷新视图。
+打开窗口即连接内置模拟设备。三路信号分别按 100、50、25 Hz 生成 ASCII 行（通道号、相对秒、电压），经过分块和解帧后显示在同一坐标系上。后台任务每 100 ms 向三路有界缓冲批写数据，每路最多保留 600 点。底部显示 RX 字节数、有效帧数、历史覆盖点数和最后一帧。
 
-点「暂停画面」后波形固定，RX 继续增长。滚轮或拖动进入回看，点「恢复跟随」返回最新六秒。断开后保留当前画面，重连从零开始新会话。勾选通道控制显隐，指针读数使用各路最近样本的实际 X 和 Y。
+打开「实时副图」，主图跟随最近六秒，副图跟随最近两秒。点主图的「暂停跟随」固定其视口，副图和采集继续运行；旧点随缓冲覆盖后移出历史。要保留当前窗口，点「截取窗口」，快照支持缩放、回看及导出全部通道的原始 CSV。重连会新建一次会话，已打开的快照仍可使用。
+
+自己的设备回调可以直接写入长期持有的数据源：
+
+```csharp
+var channel = new StreamingXySource(capacity: 20_000);
+plot.Series.Add(new LineSeries(channel) { Name = "温度" }); // UI 线程
+plot.FollowLatest(xSpan: 10); // X 单位为秒时，跟随最近十秒
+
+// 采集线程。成功返回后可立即复用 seconds 和 values。
+void OnBatch(ReadOnlySpan<double> seconds, ReadOnlySpan<double> values, bool afterGap)
+    => channel.Append(seconds, values, breakBeforeFirst: afterGap);
+
+// 所有落入闭区间的原始点和同一时刻的覆盖统计。
+var capture = channel.CaptureRange(new AxisRange(2, 5));
+```
+
+每路 X 非递减。非法批次整批拒绝；超容量批次保留最新点，全部输入计入累计接收。多个视图可共享数据源，跟随以本图可见实时曲线中最大的最新 X 为右端。多路独立采集时，各路快照分别取自各自的一次完整提交。
 
 在自己的 Avalonia 窗口中加载静态历史曲线：
 

@@ -67,9 +67,14 @@ public sealed partial class PlotView : Control
         if (_collection != null)
             foreach (var item in _collection)
                 if (_observed.Add(item)) item.PropertyChanged += OnAppearanceChanged;
+        RebindStreams();
         InvalidateVisual();
     }
-    private void OnAppearanceChanged(object? sender, AvaloniaPropertyChangedEventArgs e) => InvalidateVisual();
+    private void OnAppearanceChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == LineSeries.SourceProperty || e.Property == LineSeries.IsVisibleProperty) RebindStreams();
+        InvalidateVisual();
+    }
 
     public void SetViewRange(PlotViewport range) => Change(range, ViewRangeChangeReason.Programmatic);
     public void SetXRange(AxisRange x) => SetViewRange(new(x, ViewRange.Y));
@@ -77,6 +82,7 @@ public sealed partial class PlotView : Control
     {
         if (next.X.Span <= 0 || next.Y.Span <= 0) throw new ArgumentOutOfRangeException(nameof(next));
         if (ViewRange == next) return;
+        if (reason != ViewRangeChangeReason.Follow) PauseFollowing();
         var previous = ViewRange;
         ViewRange = next;
         InvalidateVisual();
@@ -85,6 +91,7 @@ public sealed partial class PlotView : Control
 
     public void FitToData()
     {
+        PauseFollowing();
         double l = double.PositiveInfinity, r = double.NegativeInfinity, b = l, t = r;
         foreach (var line in Series)
         {
