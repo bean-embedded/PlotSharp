@@ -8,7 +8,7 @@ public sealed partial class PlotView
 {
     public static readonly DirectProperty<PlotView, bool> IsFollowingProperty =
         AvaloniaProperty.RegisterDirect<PlotView, bool>(nameof(IsFollowing), view => view.IsFollowing);
-    private StreamingXySource[] _streams = [];
+    private ILiveXySource[] _streams = [];
     private RedrawSubscription? _streamRefresh;
     private bool _following;
     private double _followSpan;
@@ -23,7 +23,7 @@ public sealed partial class PlotView
         SetAndRaise(IsFollowingProperty, ref _following, true);
         // 宿主可在窗口显示前设定视口，此时还没有活动的订阅集合。
         if (_collection == null)
-            ApplyLatest(Series.Where(line => line.IsVisible).Select(line => line.Source).OfType<StreamingXySource>().ToArray());
+            ApplyLatest(Series.Where(line => line.IsVisible).Select(line => line.Source).OfType<ILiveXySource>().Where(source => source.IsLive).ToArray());
         else UpdateFollow();
     }
 
@@ -32,16 +32,17 @@ public sealed partial class PlotView
 
     private void RebindStreams()
     {
+        BindUniformSources(_observed);
         _streamRefresh?.Dispose();
         _streamRefresh = null;
         var streams = _observed.Where(line => line.IsVisible).Select(line => line.Source)
-            .OfType<StreamingXySource>().Distinct().ToArray();
+            .OfType<ILiveXySource>().Where(source => source.IsLive).Distinct().ToArray();
         _streams = streams;
         if (streams.Length == 0) return;
         // 一个视图共用一次重绘请求。闭包使用这一代的源集合，旧的在途通知可安全丢弃。
         _streamRefresh = new(
-            wake => { foreach (var source in streams) source.SamplesAppended += wake; },
-            wake => { foreach (var source in streams) source.SamplesAppended -= wake; },
+            wake => { foreach (var source in streams) source.Updated += wake; },
+            wake => { foreach (var source in streams) source.Updated -= wake; },
             static action => Dispatcher.UIThread.Post(action, DispatcherPriority.Render), RequestStreamRedraw);
         UpdateFollow();
     }
@@ -52,11 +53,11 @@ public sealed partial class PlotView
         InvalidateVisual();
     }
 
-    private AxisRange? LatestRange(ReadOnlySpan<StreamingXySource> streams)
+    private AxisRange? LatestRange(ReadOnlySpan<ILiveXySource> streams)
     {
         double latest = double.NegativeInfinity;
         foreach (var source in streams)
-            if (source.GetStatistics().RetainedXRange is { } range) latest = Math.Max(latest, range.Max);
+            if (source.LatestX is double x) latest = Math.Max(latest, x);
         double left = latest - _followSpan;
         return AxisRange.IsValid(left, latest) ? new(left, latest) : null;
     }
@@ -66,7 +67,7 @@ public sealed partial class PlotView
         if (_following) ApplyLatest(_streams);
     }
 
-    private void ApplyLatest(ReadOnlySpan<StreamingXySource> streams)
+    private void ApplyLatest(ReadOnlySpan<ILiveXySource> streams)
     {
         if (LatestRange(streams) is { } x) Change(new(x, ViewRange.Y), ViewRangeChangeReason.Follow);
     }

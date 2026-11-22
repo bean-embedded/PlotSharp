@@ -47,6 +47,15 @@ if (curve.TryGetNearestSample(0.5, out var sample)) Console.WriteLine(sample);
 
 构造时复制输入数组，X 有限且非递减；重复 X 按原始顺序连线，精确命中取末点。非有限 Y 或 `XySample.BreakBefore` 形成缺口。可将 `PlotView.Series` 绑定到 `ObservableCollection<LineSeries>`，使用 `SetXRange` 和 `ViewRangeChanged` 联动多张图。
 
+已有等间隔采样组也可以与 XY 记录叠加。适配器直接读取组内的原始 `float`，同一张图每帧在同一次组读取中取得各路数据。冻结组使用原采样序号，横坐标等于 `xAtIndexZero + 序号 / 采样率`。
+
+```csharp
+var group = new SynchronizedWaveformBuffer(channelCount: 2, capacity: 80000, sampleRate: 20000);
+plot.Series.Add(new LineSeries(UniformChannelSource.FromChannel(group, 1)) { Name = "CH2" });
+plot.FollowLatest(2);
+group.AppendInterleaved([1, 2, 3, 4]); // 两个时刻的 (CH1, CH2)，可在采集线程调用
+```
+
 ## 示波器示例
 
 ![四通道同步捕获：黄色尖峰、青色方波、紫色正弦和蓝色脉冲/已知缺口](docs/images/capture.png)

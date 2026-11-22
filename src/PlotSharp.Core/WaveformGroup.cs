@@ -12,6 +12,9 @@ public abstract class WaveformGroup : IWaveformSource
     private protected readonly object Gate = new();
     internal WaveformGroup(SampleStore[] stores, double rate) => (Stores, SampleRate) = (stores, rate);
 
+    internal object ReadGate => Gate;
+    internal SampleStore StoreAt(int channel) => Stores[channel];
+
     public int ChannelCount => Stores.Length;
     public double SampleRate { get; }
     public SampleWindow Available { get { lock (Gate) return Stores[0].Available; } }

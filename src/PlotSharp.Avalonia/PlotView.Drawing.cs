@@ -26,14 +26,21 @@ public sealed partial class PlotView
         DrawAxes(context, area, text, grid);
         var palette = dark ? DarkPalette : LightPalette;
         int columns = Math.Max(1, (int)Math.Ceiling(area.Width * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1)));
+        ProjectUniformGroups(ViewRange.X, columns);
         using var clip = context.PushClip(area);
         for (int i = 0; i < Series.Count; i++)
         {
             var line = Series[i];
             if (!line.IsVisible || line.Source == null) continue;
-            line.Source.Project(ViewRange.X, columns, _trace);
+            IReadOnlyList<XySample> points;
+            if (line.Source is UniformChannelSource uniform) points = UniformTrace(uniform);
+            else
+            {
+                line.Source.Project(ViewRange.X, columns, _trace);
+                points = _trace;
+            }
             var pen = new Pen(line.Stroke ?? palette[i % palette.Length], line.StrokeThickness);
-            DrawTrace(context, area, pen);
+            DrawTrace(context, area, pen, points);
         }
     }
 
@@ -89,24 +96,24 @@ public sealed partial class PlotView
         return value.ToString($"G{precision}", CultureInfo.CurrentCulture);
     }
 
-    private void DrawTrace(DrawingContext context, Rect area, Pen pen)
+    private void DrawTrace(DrawingContext context, Rect area, Pen pen, IReadOnlyList<XySample> points)
     {
         var geometry = new StreamGeometry();
         using (var path = geometry.Open())
         {
             Point? last = null;
-            for (int i = 0; i < _trace.Count; i++)
+            for (int i = 0; i < points.Count; i++)
             {
-                var p = _trace[i];
+                var p = points[i];
                 if (p.BreakBefore)
                 {
                     if (last.HasValue) path.EndFigure(false);
                     last = null;
-                    if ((i + 1 == _trace.Count || _trace[i + 1].BreakBefore) && InRange(p.X, ViewRange.X) && InRange(p.Y, ViewRange.Y))
+                    if ((i + 1 == points.Count || points[i + 1].BreakBefore) && InRange(p.X, ViewRange.X) && InRange(p.Y, ViewRange.Y))
                         context.DrawEllipse(pen.Brush, null, Map(p.X, p.Y), pen.Thickness, pen.Thickness);
                     continue;
                 }
-                var previous = _trace[i - 1];
+                var previous = points[i - 1];
                 double x1 = previous.X, y1 = previous.Y, x2 = p.X, y2 = p.Y;
                 // 用业务坐标裁剪再转像素，避免极远的屏外点传入 Avalonia 几何。
                 if (!ClipAxis(ref x1, ref y1, ref x2, ref y2, ViewRange.X) ||

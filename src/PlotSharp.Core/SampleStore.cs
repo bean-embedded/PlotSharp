@@ -146,18 +146,24 @@ internal sealed class SampleStore(int capacity, long origin = 0)
             // 把窗口切成不重不漏的半开区间。例如 10 个样本分 3 列，边界是 0、3、6、10。
             long i = left + (long)col * length / columns;
             long limit = left + (col + 1L) * length / columns;
-            var run = new Run();
-            int slot = Slot(i);
-            // 一列最多跨一次环尾。先切成物理上连续的片段，热循环不再逐点做长整数取模。
-            while (i < limit)
-            {
-                int count = (int)Math.Min(limit - i, capacity - slot);
-                ProjectSpan(slot, slot + count, i - slot, ref run, output, ref breakLine);
-                i += count;
-                slot = 0;
-            }
-            run.Flush(this, output, ref breakLine);
+            ProjectColumn(i, limit, output, ref breakLine);
         }
+    }
+
+    // 同步 XY 适配器按真实秒坐标切列，复用相同的跨环尾、缺样和极值处理。
+    internal void ProjectColumn(long i, long limit, List<TracePoint> output, ref bool breakLine)
+    {
+        var run = new Run();
+        int slot = Slot(i);
+        // 一列最多跨一次环尾。先切成物理上连续的片段，热循环不再逐点做长整数取模。
+        while (i < limit)
+        {
+            int count = (int)Math.Min(limit - i, capacity - slot);
+            ProjectSpan(slot, slot + count, i - slot, ref run, output, ref breakLine);
+            i += count;
+            slot = 0;
+        }
+        run.Flush(this, output, ref breakLine);
     }
 
     private void ProjectSpan(int slot, int end, long origin, ref Run run, List<TracePoint> output, ref bool breakLine)

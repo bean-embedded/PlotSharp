@@ -7,13 +7,15 @@ public readonly record struct SourceStatistics(long TotalAccepted, int RetainedC
 public sealed record XyCapture(AxisRange RequestedRange, StaticXySource Samples, SourceStatistics Statistics);
 
 /// <summary>单路有界 XY 历史。成功提交一批后即可复用输入数组；不同源可由各自的采集线程写入。</summary>
-public sealed class StreamingXySource : XySource
+public sealed class StreamingXySource : XySource, ILiveXySource
 {
     private readonly XySample[] _storage;
     private readonly object _gate = new();
     private int _first, _count;
     private long _accepted;
-    internal event Action? SamplesAppended;
+    private event Action? SamplesAppended;
+    event Action? ILiveXySource.Updated { add => SamplesAppended += value; remove => SamplesAppended -= value; }
+    double? ILiveXySource.LatestX => GetStatistics().RetainedXRange?.Max;
 
     public StreamingXySource(int capacity)
     {
