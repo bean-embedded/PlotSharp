@@ -60,7 +60,9 @@ internal readonly struct XyWindow(XySample[] storage, int first, int count)
         return true;
     }
 
-    internal void Project(AxisRange range, int columns, List<XySample> result)
+    internal static double Column(double x, AxisRange range, int columns) => Math.Floor((x - range.Min) / range.Span * columns);
+
+    internal void Project(AxisRange range, int columns, List<XySample> result, StaticXyIndex? index = null)
     {
         result.Clear();
         var visible = FindRange(range);
@@ -73,14 +75,19 @@ internal readonly struct XyWindow(XySample[] storage, int first, int count)
         while (i < end)
         {
             var p = this[i];
-            if (!double.IsFinite(p.Y)) { newSegment = true; i++; continue; }
+            if (!double.IsFinite(p.Y)) { newSegment = true; i += index?.GapLength(i, end) ?? 1; continue; }
             int first = i, min = i, max = i;
-            double column = Column(p.X);
+            double column = Column(p.X, range, columns);
             i++;
             while (dense && i < end)
             {
+                if (index != null && i % StaticXyIndex.LeafSize == 0)
+                {
+                    int folded = index.Fold(i, end, range, columns, column, ref min, ref max);
+                    if (folded > 0) { i += folded; continue; }
+                }
                 var next = this[i];
-                if (next.BreakBefore || !double.IsFinite(next.Y) || Column(next.X) != column) break;
+                if (next.BreakBefore || !double.IsFinite(next.Y) || Column(next.X, range, columns) != column) break;
                 if (next.Y < this[min].Y) min = i;
                 if (next.Y > this[max].Y) max = i;
                 i++;
@@ -93,6 +100,5 @@ internal readonly struct XyWindow(XySample[] storage, int first, int count)
             if (later > earlier && later < i - 1) result.Add(this[later]);
             if (i - 1 > first) result.Add(this[i - 1]);
         }
-        double Column(double x) => Math.Floor((x - range.Min) / range.Span * columns);
     }
 }

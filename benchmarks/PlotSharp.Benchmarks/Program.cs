@@ -4,9 +4,14 @@ using PlotSharp.Core;
 using PlotSharp.Samples;
 
 // Core only: deterministic CPU/query & append probe. No renderer, frame pacing or competitor comparison.
+if (args is ["xy-history", var size] && int.TryParse(size, out int samples) && samples is 1_000_000 or 10_000_000)
+{
+    XyHistoryProbe.Run(samples);
+    return;
+}
 const int channels = 4, count = 1_000_000, width = 1920, batch = 16_667, runs = 120;
 if (args.Length > 1 || (args.Length == 1 && args[0] is not ("scope" or "noise")))
-    throw new ArgumentException("Usage: [scope|noise]");
+    throw new ArgumentException("Usage: [scope|noise] or xy-history <1000000|10000000>");
 var signal = args.FirstOrDefault() ?? "scope";
 var noise = new Random(927); // 各进程完全相同的非单调输入；发生器本身不计时。
 void Fill(float[] data, long start)

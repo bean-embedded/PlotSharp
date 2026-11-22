@@ -138,7 +138,10 @@ group.ArmSingle(channel: 1, trigger);
 dotnet build PlotSharp.sln -c Release
 dotnet test tests/PlotSharp.Tests -c Release --no-build
 dotnet run --project benchmarks/PlotSharp.Benchmarks -c Release --no-build
+dotnet run --project benchmarks/PlotSharp.Benchmarks -c Release --no-build -- xy-history 10000000
 ```
+
+`xy-history` 接受 `1000000` 或 `10000000` 个静态有序 XY 点。探针报告一次性构建耗时与分配字节数，在 1920 列视口内分别回放平移和缩放，逐点核对完整扫描结果，再单独统计取点耗时 P50 和 P95。
 
 测试包含随机窗口与原始数据对照、环绕、尖峰/缺口、跨块上升/下降沿、后台继续写时的冻结所有权，以及真实 Skia 像素、滚轮和 Demo 按钮的无头测试。要重新导出上方截图，可在运行测试前将 `PLOTSHARP_PREVIEW_DIR` 设置为目标目录。
 

@@ -1,3 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup><InternalsVisibleTo Include="PlotSharp.Avalonia" /></ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PlotSharp.Avalonia" />
+    <InternalsVisibleTo Include="PlotSharp.Benchmarks" />
+    <InternalsVisibleTo Include="PlotSharp.Tests" />
+  </ItemGroup>
 </Project>

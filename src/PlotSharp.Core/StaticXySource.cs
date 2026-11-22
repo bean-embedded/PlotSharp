@@ -33,6 +33,7 @@ public abstract class XySource
 public sealed class StaticXySource : XySource
 {
     private readonly XySample[] _samples;
+    private readonly StaticXyIndex? _index;
     internal override (double Left, double Right, double Bottom, double Top)? Extent { get; }
 
     public StaticXySource(ReadOnlySpan<double> x, ReadOnlySpan<double> y)
@@ -41,6 +42,7 @@ public sealed class StaticXySource : XySource
         _samples = new XySample[x.Length];
         for (int i = 0; i < x.Length; i++) _samples[i] = new(x[i], y[i]);
         Extent = Window.Measure(validate: true);
+        _index = StaticXyIndex.Create(_samples);
     }
 
     public StaticXySource(ReadOnlySpan<XySample> samples) : this(samples.ToArray()) { }
@@ -51,6 +53,7 @@ public sealed class StaticXySource : XySource
     {
         _samples = owned;
         Extent = Window.Measure(validate: true);
+        _index = StaticXyIndex.Create(_samples);
     }
 
     public int Count => _samples.Length;
@@ -61,5 +64,5 @@ public sealed class StaticXySource : XySource
     /// <summary>返回所有落入闭区间的原始点所占的半开索引区间，保留重复 X。</summary>
     public Range FindRange(AxisRange x) => Window.FindRange(x);
     public override bool TryGetNearestSample(double x, out XySample sample) => Window.TryGetNearestSample(x, out sample);
-    internal override void Project(AxisRange range, int columns, List<XySample> result) => Window.Project(range, columns, result);
+    internal override void Project(AxisRange range, int columns, List<XySample> result) => Window.Project(range, columns, result, _index);
 }
