@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +11,22 @@ using PlotSharp.Core;
 AppBuilder.Configure<Application>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 Application.Current!.Styles.Add(new FluentTheme());
+using var metrics = new MeterListener();
+int appends = 0, renders = 0;
+long coalesced = 0;
+metrics.InstrumentPublished = (instrument, listener) =>
+{
+    if (instrument.Name is "plotsharp.xy.append.duration" or "plotsharp.xy.render.duration" or "plotsharp.refresh.coalesced")
+        listener.EnableMeasurementEvents(instrument);
+};
+metrics.SetMeasurementEventCallback<double>((instrument, value, _, _) =>
+{
+    if (value < 0) throw new InvalidDataException("Negative duration.");
+    if (instrument.Name == "plotsharp.xy.append.duration") appends++;
+    else renders++;
+});
+metrics.SetMeasurementEventCallback<long>((_, count, _, _) => coalesced += count);
+metrics.Start();
 var source = new StreamingXySource(32);
 var watch = Stopwatch.StartNew();
 using var process = Process.GetCurrentProcess();
@@ -24,7 +41,8 @@ try
         batch[i] = new(watch.Elapsed.TotalSeconds, process.WorkingSet64 / 1048576.0);
         Thread.Sleep(5);
     }
-    source.Append(batch);
+    source.Append(batch.AsSpan(0, 4));
+    source.Append(batch.AsSpan(4));
     var expected = batch[^1];
     Array.Clear(batch);
     var view = (PlotView)window.Content!;
@@ -51,6 +69,7 @@ try
     using var frame = replay.CaptureRenderedFrame() ?? throw new InvalidOperationException("No rendered frame.");
     if (frame.PixelSize.Width < 300 || !history.TryGetNearestSample(rows[^1].X, out var p) || p != rows[^1])
         throw new InvalidDataException("Replay did not restore the measured samples.");
+    if (appends != 2 || renders == 0 || coalesced == 0) throw new InvalidDataException("Missing host diagnostics.");
     Console.WriteLine($"Package smoke passed. Recorded {rows.Length} working-set samples, rendered {frame.PixelSize}.");
 }
 finally { replay.Close(); }

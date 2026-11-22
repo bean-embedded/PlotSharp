@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using PlotSharp.Core;
 
 namespace PlotSharp.Avalonia;
@@ -5,6 +6,8 @@ namespace PlotSharp.Avalonia;
 // 每次绑定各有一个门闩。即使旧数据源在解绑前已经取走事件委托，也不能唤醒新视图。
 internal sealed class RedrawSubscription : IDisposable
 {
+    private static readonly Meter Meter = new("PlotSharp.Avalonia.Refresh");
+    private static readonly Counter<long> Merged = Meter.CreateCounter<long>("plotsharp.refresh.coalesced");
     private const int Idle = 0, Queued = 1, Requested = 2, Disposed = 3;
     private readonly Action<Action> _unsubscribe;
     private readonly Action<Action> _post;
@@ -24,7 +27,9 @@ internal sealed class RedrawSubscription : IDisposable
     internal void Wake()
     {
         // 任意写入线程：同一屏还没开始绘制时，再多批次也只占一个 UI 队列项。
-        if (Interlocked.CompareExchange(ref _state, Queued, Idle) == Idle) _post(_dispatch);
+        int previous = Interlocked.CompareExchange(ref _state, Queued, Idle);
+        if (previous == Idle) _post(_dispatch);
+        else if (previous is Queued or Requested && Merged.Enabled) Merged.Add(1);
     }
 
     // 以下三个入口只从 UI 线程调用。直到 Render 开始才放行下一批，否则隐藏或繁忙的窗口会积累失效请求。

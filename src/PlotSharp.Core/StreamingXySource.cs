@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+
 namespace PlotSharp.Core;
 
 /// <summary>统计和保留区间来自同一次读取。覆盖数表示因容量而淘汰的点数。</summary>
@@ -10,6 +13,8 @@ public sealed record XyCapture(AxisRange RequestedRange, StaticXySource Samples,
 /// <summary>单路有界 XY 历史。成功提交一批后即可复用输入数组；不同源可由各自的采集线程写入。</summary>
 public sealed class StreamingXySource : XySource, ILiveXySource
 {
+    private static readonly Meter Meter = new("PlotSharp.Core.Xy");
+    private static readonly Histogram<double> AppendTime = Meter.CreateHistogram<double>("plotsharp.xy.append.duration", "ms");
     private readonly XySample[] _storage;
     private readonly object _gate = new();
     private int _first, _count;
@@ -43,6 +48,7 @@ public sealed class StreamingXySource : XySource, ILiveXySource
     {
         int length = samples.IsEmpty ? x.Length : samples.Length;
         if (length == 0) return;
+        long begin = AppendTime.Enabled ? Stopwatch.GetTimestamp() : 0;
         lock (_gate)
         {
             // 先校验整批（包括超容量时将被淘汰的前缀），失败时历史和统计都保持原值。
@@ -68,6 +74,7 @@ public sealed class StreamingXySource : XySource, ILiveXySource
             _count += keep;
             _accepted = nextTotal;
         }
+        if (begin != 0) AppendTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
         SamplesAppended?.Invoke();
     }
 

@@ -51,4 +51,12 @@ plot.FollowLatest(10);
 - 静态 XY 当前每点使用 24 字节的原始结构，4096 点起另建两级索引。流式源在构造时按容量分配，区间快照按实际保留点数复制。可在后台构造大记录或导出快照。
 - 同步采集的触发、时基、零位线与 A/B 测量由 `WaveformView`、`SynchronizedWaveformBuffer` 和 `FrozenWaveformGroup` 提供。
 
+使用 .NET `MeterListener` 可按需订阅下列指标。时间单位为毫秒。
+
+| Meter | 指标 | 观测区间 |
+| --- | --- | --- |
+| `PlotSharp.Core.Xy` | `plotsharp.xy.append.duration` | 每个成功非空 XY 批次从等待写锁到提交完成 |
+| `PlotSharp.Avalonia.Xy` | `plotsharp.xy.render.duration` | 通用图在 UI 线程记录完整绘图区的耗时，含轴、选点和几何 |
+| `PlotSharp.Avalonia.Refresh` | `plotsharp.refresh.coalesced` | 已有待处理刷新时合并的唤醒次数，每个视图独立统计 |
+
 完整示例见仓库的 `samples/PlotSharp.SerialMonitor`。

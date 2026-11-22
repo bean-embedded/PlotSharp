@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,6 +11,8 @@ namespace PlotSharp.Avalonia;
 
 public sealed partial class PlotView
 {
+    private static readonly Meter Meter = new("PlotSharp.Avalonia.Xy");
+    private static readonly Histogram<double> RecordTime = Meter.CreateHistogram<double>("plotsharp.xy.render.duration", "ms");
     private readonly List<XySample> _trace = [];
     private static readonly IBrush[] DarkPalette = [Brushes.Turquoise, Brushes.Gold, Brushes.Plum, Brushes.LightSkyBlue];
     private static readonly IBrush[] LightPalette = [Brushes.Teal, Brushes.DarkOrange, Brushes.DarkMagenta, Brushes.RoyalBlue];
@@ -16,6 +20,7 @@ public sealed partial class PlotView
     /// <inheritdoc/>
     public override void Render(DrawingContext context)
     {
+        long begin = RecordTime.Enabled ? Stopwatch.GetTimestamp() : 0;
         base.Render(context);
         BeginStreamRender();
         bool dark = ActualThemeVariant == ThemeVariant.Dark;
@@ -43,6 +48,7 @@ public sealed partial class PlotView
             var pen = new Pen(line.Stroke ?? palette[i % palette.Length], line.StrokeThickness);
             DrawTrace(context, area, pen, points);
         }
+        if (begin != 0) RecordTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
     }
 
     private void DrawAxes(DrawingContext context, Rect area, IBrush ink, Pen grid)
