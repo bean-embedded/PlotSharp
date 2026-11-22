@@ -26,12 +26,25 @@ public readonly record struct PlotViewport(AxisRange X, AxisRange Y);
 /// <summary>BreakBefore 表示从当前有效点重新起笔。非有限 Y 保留原值，绘制时断线。</summary>
 public readonly record struct XySample(double X, double Y, bool BreakBefore = false);
 
+// 空样本可表示越界或断段内部；精确命中非有限值时保留原始样本。
+internal readonly record struct XyHit(XySample? Sample, bool IsGap)
+{
+    internal static XyHit Gap => new(null, true);
+    internal static XyHit At(XySample sample) => new(sample, !double.IsFinite(sample.Y));
+}
+
 /// <summary>按非递减 X 组织的一路原始曲线，可在多个视图中共享。</summary>
 public abstract class XySource
 {
     internal XySource() { }
     /// <summary>按 X 读取最近的原始点。等距离选较小 X，重复 X 取末点；越界或落在缺口内返回 false。</summary>
-    public abstract bool TryGetNearestSample(double x, out XySample sample);
+    public virtual bool TryGetNearestSample(double x, out XySample sample)
+    {
+        var hit = Lookup(x).Sample;
+        sample = hit.GetValueOrDefault();
+        return hit.HasValue;
+    }
+    internal abstract XyHit Lookup(double x);
     internal abstract (double Left, double Right, double Bottom, double Top)? Extent { get; }
     internal abstract void Project(AxisRange range, int columns, List<XySample> result);
 }
@@ -74,7 +87,6 @@ public sealed class StaticXySource : XySource
 
     /// <summary>返回所有落入闭区间的原始点所占的半开索引区间，保留重复 X。</summary>
     public Range FindRange(AxisRange x) => Window.FindRange(x);
-    /// <inheritdoc/>
-    public override bool TryGetNearestSample(double x, out XySample sample) => Window.TryGetNearestSample(x, out sample);
+    internal override XyHit Lookup(double x) => Window.Lookup(x);
     internal override void Project(AxisRange range, int columns, List<XySample> result) => Window.Project(range, columns, result, _index);
 }

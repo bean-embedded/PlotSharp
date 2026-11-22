@@ -77,6 +77,8 @@ public sealed partial class PlotView
     private void BeginStreamRender()
     {
         _streamRefresh?.BeginRender();
+        // 重新开放写入唤醒后再排读数，覆盖暂停跟随时落在上一次请求与本次绘制之间的尾批。
+        if (_streams.Length > 0) _cursorOverlay?.RequestRead();
         // 上一次调度和实际绘制间仍可能收到最后一批。补一次唤醒，让用户的视口事件在 Render 外执行。
         if (_following && LatestRange(_streams) is { } latest && latest != ViewRange.X) _streamRefresh?.Wake();
     }

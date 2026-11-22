@@ -46,18 +46,16 @@ internal readonly struct XyWindow(XySample[] storage, int first, int count)
         return lo;
     }
 
-    /// <summary>按 X 取最近原始点，等距选较小 X，同 X 选末点。断段内部及范围外返回 false。</summary>
-    public bool TryGetNearestSample(double x, out XySample sample)
+    // 同 X 取末点，等距选较小 X。真实缺样点与断段内的空位置保留不同的返回值。
+    internal XyHit Lookup(double x)
     {
-        sample = default;
-        if (!double.IsFinite(x) || Count == 0 || x < this[0].X || x > this[^1].X) return false;
+        if (!double.IsFinite(x) || Count == 0 || x < this[0].X || x > this[^1].X) return default;
         int right = Bound(x, afterEqual: true);
         var a = this[right - 1];
-        if (a.X == x) { sample = a; return true; }
+        if (a.X == x) return XyHit.At(a);
         var b = this[right];
-        if (b.BreakBefore || !double.IsFinite(a.Y) || !double.IsFinite(b.Y)) return false;
-        sample = x - a.X <= b.X - x ? a : this[Bound(b.X, afterEqual: true) - 1];
-        return true;
+        if (b.BreakBefore || !double.IsFinite(a.Y) || !double.IsFinite(b.Y)) return XyHit.Gap;
+        return XyHit.At(x - a.X <= b.X - x ? a : this[Bound(b.X, afterEqual: true) - 1]);
     }
 
     internal static double Column(double x, AxisRange range, int columns) => Math.Floor((x - range.Min) / range.Span * columns);

@@ -4,7 +4,7 @@
 
 ## 用包接入
 
-从主线 GitHub Actions 成功构建的 `PlotSharp-preview` 产物中解压两个 NuGet 包到同一目录，把该目录添加为 NuGet 源，再在 .NET 11 窗口项目安装 `PlotSharp.Avalonia`。预发布版本为 `0.1.0-preview.4`。纯采集服务可单独安装 `PlotSharp.Core`。[公共接口、线程与内存说明](docs/integration.md)
+从主线 GitHub Actions 成功构建的 `PlotSharp-preview` 产物中解压两个 NuGet 包到同一目录，把该目录添加为 NuGet 源，再在 .NET 11 窗口项目安装 `PlotSharp.Avalonia`。预发布版本为 `0.1.0-preview.5`。纯采集服务可单独安装 `PlotSharp.Core`。[公共接口、线程与内存说明](docs/integration.md)
 
 从源码复验打包时，先执行 `dotnet build PlotSharp.sln -c Release`，再在 PowerShell 运行 `./tests/PackageConsumer/Verify.ps1`。独立宿主从生成的包还原，录制进程工作集到 CSV，关闭采集窗口后重开回放并核对原始读数。
 
@@ -14,7 +14,7 @@
 dotnet run --project samples/PlotSharp.SerialMonitor -c Release -- --history
 ```
 
-上方总览和下方细节共享四路各 1000 万点的模拟记录。在总览图按住 **Shift + 左键** 横向拖选，松开后细节图显示选中时段，Esc 可取消本次拖选。细节图上滚轮缩放或拖动时，总览里的高亮区同步更新。可用「查看 5 s 尖峰」观察单点脉冲，或选中 6.5–7 秒检查 CH3 的缺样区间。
+上方总览和下方细节共享四路各 1000 万点的模拟记录。在总览图按住 **Shift + 左键** 横向拖选，松开后细节图显示选中时段，Esc 可取消本次拖选。细节图上滚轮缩放或拖动时，总览里的高亮区同步更新。可用「查看 5 s 尖峰」观察单点脉冲，或选中 6.5–7 秒检查 CH3 的缺样区间。 将鼠标移到细节图，底栏按通道列出实际采样时间和电压。
 
 ## 模拟串口监视器
 

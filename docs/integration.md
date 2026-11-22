@@ -43,6 +43,19 @@ plot.FollowLatest(10);
 
 使用 `TryGetDataPosition` 把本地指针位置变成业务坐标，再向各可见系列的 `Source.TryGetNearestSample` 读取原始 X/Y。等距选较小 X，同 X 选末点；缺口内部无命中，精确命中非有限值保留缺样值。CSV 导出应保留原始 X/Y 和 `BreakBefore`。暂停跟随只固定视口，采集继续。要在环形覆盖后回看原值，保存 `CaptureRange` 返回的独立快照。
 
+### 显示指针位置附近的原始样本
+
+设置 `plot.IsSampleCursorEnabled = true` 后，可绑定只读的 `plot.SampleCursor`，也可以订阅 `SampleCursorProperty` 的变化。`SampleCursor.X` 是读数线的业务坐标，`Readings` 按图上可见且已接入数据的系列排序。每条读数给出 `Series`、可空的 `Sample` 和 `IsGap`。显示每路时间时使用 `Sample.X`，不同采样率的曲线可能命中不同时间。
+
+| 指针位置 | Sample | IsGap |
+| --- | --- | --- |
+| 命中有效点 | 原始 X/Y | false |
+| 精确命中非有限 Y | 原始 X/Y | true |
+| 落在两段之间或缺样区间内 | null | true |
+| 超出该路保留范围或数据为空 | null | false |
+
+读数按动画帧更新，同一同步组的通道在一次组锁内读取。指针离开绘图区或开始拖动时，`SampleCursor` 变为 `null`。暂停跟随后，旧样本被实时源覆盖时，读数会反映新的保留范围。
+
 ### 总览拖选与细节图
 
 `PlotView.IsXRangeSelectionEnabled` 默认关闭。启用后，Shift + 左键在绘图区拖出横向区间。用户松开时，控件按 X 升序提交一次 `XRangeSelected` 事件。拖出绘图区会将端点限制在可见 X 范围；Esc、丢失捕获和小于 3 DIP 的横向移动保留上一次选区。实时图开始拖选时暂停该图的跟随，采集继续写入。

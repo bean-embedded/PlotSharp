@@ -10,13 +10,13 @@ namespace PlotSharp.SerialMonitor;
 
 internal sealed partial class MonitorWindow : Window
 {
-    private readonly PlotView _plot = new();
+    private readonly PlotView _plot = new() { IsSampleCursorEnabled = true };
     private readonly Button _connect = new() { Name = "Connect" };
     private readonly Button _pause = new() { Name = "Pause" };
     private readonly TextBlock _state = new();
     private readonly TextBlock _rx = new() { Name = "RxCounters" };
     private readonly TextBlock _last = new();
-    private readonly TextBlock _readout = new() { Name = "SampleReadout" };
+    private readonly TextBlock _readout = new() { Name = "SampleReadout", Text = SampleReadoutText.Hint, TextWrapping = TextWrapping.Wrap };
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private SimulatedPort _port = new();
     private CancellationTokenSource? _stop;
@@ -24,7 +24,6 @@ internal sealed partial class MonitorWindow : Window
     private Window? _liveDetail;
     private readonly Button _openDetail = new() { Content = "实时副图" };
     private readonly Button _capture = new() { Content = "截取窗口" };
-    private Point? _cursor;
 
     public MonitorWindow()
     {
@@ -57,10 +56,11 @@ internal sealed partial class MonitorWindow : Window
         Put(commands, 1);
         _plot.XAxis.Title = "设备时间 (s)";
         _plot.YAxis.Title = "电压 (V)";
-        _plot.ViewRangeChanged += (_, _) => ReadCursor();
-        _plot.PropertyChanged += (_, e) => { if (e.Property == PlotView.IsFollowingProperty) UpdateState(); };
-        _plot.PointerMoved += (_, e) => { _cursor = e.GetPosition(_plot); ReadCursor(); };
-        _plot.PointerExited += (_, _) => { _cursor = null; ReadCursor(); };
+        _plot.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == PlotView.IsFollowingProperty) UpdateState();
+            if (e.Property == PlotView.SampleCursorProperty) _readout.Text = SampleReadoutText.Format(_plot.SampleCursor);
+        };
         Put(_plot, 2);
         _readout.Margin = new Thickness(0, 9, 0, 8);
         Put(_readout, 3);
@@ -79,7 +79,7 @@ internal sealed partial class MonitorWindow : Window
             var line = new LineSeries { Name = name, Stroke = color };
             _plot.Series.Add(line);
             var check = new CheckBox { Content = name, Foreground = color, IsChecked = true };
-            check.IsCheckedChanged += (_, _) => { line.IsVisible = check.IsChecked == true; ReadCursor(); };
+            check.IsCheckedChanged += (_, _) => line.IsVisible = check.IsChecked == true;
             commands.Children.Add(check);
         }
     }
@@ -120,7 +120,6 @@ internal sealed partial class MonitorWindow : Window
         long evicted = _plot.Series.Sum(line => (line.Source as StreamingXySource)?.GetStatistics().EvictedCount ?? 0);
         _rx.Text = $"RX  {status.Bytes:N0} B    ·    {status.Frames:N0} 帧    ·    历史覆盖 {evicted:N0} 点";
         _last.Text = $"末帧   {status.LastLine}";
-        ReadCursor();
     }
 
     private void UpdateState()
@@ -130,16 +129,5 @@ internal sealed partial class MonitorWindow : Window
         _connect.Content = connected ? "断开模拟设备" : "连接模拟设备";
         _pause.Content = _plot.IsFollowing ? "暂停跟随" : "恢复跟随";
         _pause.IsEnabled = _openDetail.IsEnabled = connected;
-    }
-
-    private void ReadCursor()
-    {
-        if (_cursor is not Point pos || !_plot.TryGetDataPosition(pos, out double x, out _))
-        {
-            _readout.Text = "滚轮缩放 · 拖动平移 · 指向曲线读取原始样本";
-            return;
-        }
-        _readout.Text = string.Join("     ", _plot.Series.Where(line => line.IsVisible).Select(line =>
-            line.Source?.TryGetNearestSample(x, out var p) == true ? $"{line.Name}   {p.X:F2} s / {p.Y:F3} V" : $"{line.Name}   —"));
     }
 }

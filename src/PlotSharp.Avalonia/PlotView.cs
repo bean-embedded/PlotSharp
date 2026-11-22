@@ -48,10 +48,12 @@ public sealed partial class PlotView : Control
     {
         base.OnAttachedToVisualTree(e);
         Observe(Series);
+        BindSampleCursor(IsSampleCursorEnabled);
     }
     /// <inheritdoc/>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        BindSampleCursor(false);
         Observe(null);
         _drag?.Capture(null);
         base.OnDetachedFromVisualTree(e);
@@ -61,11 +63,15 @@ public sealed partial class PlotView : Control
     {
         base.OnPropertyChanged(change);
         if (change.Property == SeriesProperty && _collection != null) Observe(Series);
+        if (change.Property == IsSampleCursorEnabledProperty) BindSampleCursor(IsSampleCursorEnabled && _collection != null);
         if (change.Property == ShowGridProperty) InvalidateVisual();
         if (change.Property == SelectedXRangeProperty) RefreshSelectionBand();
         if (change.Property == IsXRangeSelectionEnabledProperty && !IsXRangeSelectionEnabled) CancelSelection();
         if (change.Property == BoundsProperty && change.OldValue is Rect old && old.Size != Bounds.Size)
+        {
             CancelSelection();
+            _cursorOverlay?.RequestRead();
+        }
     }
     private void Observe(ObservableCollection<LineSeries>? collection)
     {
@@ -84,11 +90,13 @@ public sealed partial class PlotView : Control
             foreach (var item in _collection)
                 if (_observed.Add(item)) item.PropertyChanged += OnAppearanceChanged;
         RebindStreams();
+        _cursorOverlay?.RequestRead();
         InvalidateVisual();
     }
     private void OnAppearanceChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == LineSeries.SourceProperty || e.Property == LineSeries.IsVisibleProperty) RebindStreams();
+        _cursorOverlay?.RequestRead();
         InvalidateVisual();
     }
 
@@ -104,6 +112,7 @@ public sealed partial class PlotView : Control
         if (next.X != ViewRange.X) CancelSelection();
         var previous = ViewRange;
         ViewRange = next;
+        _cursorOverlay?.RequestRead();
         _selectionBand?.InvalidateVisual();
         InvalidateVisual();
         ViewRangeChanged?.Invoke(this, new(previous, next, reason));
@@ -164,6 +173,7 @@ public sealed partial class PlotView : Control
         if (_drag != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         _origin = e.GetPosition(this);
         if (!TryGetDataPosition(_origin, out _, out _)) return;
+        _cursorOverlay?.Clear();
         _initial = ViewRange;
         _drag = e.Pointer;
         _drag.Capture(this);
@@ -179,6 +189,7 @@ public sealed partial class PlotView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (_drag == null && e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Track(e.GetPosition(this));
         if (_drag != e.Pointer || Area.Width <= 0 || Area.Height <= 0) return;
         if (_selecting)
         {
@@ -203,6 +214,7 @@ public sealed partial class PlotView : Control
         if (_drag != e.Pointer || e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         var selected = _selecting ? DragRange(e.GetPosition(this).X) : null;
         e.Pointer.Capture(null);
+        if (e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Track(e.GetPosition(this));
         if (selected is { } range)
         {
             SetCurrentValue(SelectedXRangeProperty, (AxisRange?)range);

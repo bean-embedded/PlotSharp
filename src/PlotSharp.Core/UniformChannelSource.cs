@@ -65,31 +65,29 @@ public sealed class UniformChannelSource : XySource, ILiveXySource
         return new(w.Start, (int)(Bound(w.Start, w.End, double.PositiveInfinity, false) - w.Start));
     }
 
-    /// <inheritdoc/>
-    public override bool TryGetNearestSample(double x, out XySample sample)
+    internal override XyHit Lookup(double x)
     {
-        sample = default;
-        if (!double.IsFinite(x)) return false;
-        lock (Group.ReadGate)
+        lock (Group.ReadGate) return LookupLocked(x);
+    }
+
+    internal XyHit LookupLocked(double x)
+    {
+        var w = FiniteWindow();
+        if (!double.IsFinite(x) || w.Count == 0 || x < X(w.Start) || x > X(w.End - 1)) return default;
+        long right = Bound(w.Start, w.End, x, true);
+        long index = right - 1;
+        _store.TryRead(index, out float y);
+        if (X(index) != x)
         {
-            var w = FiniteWindow();
-            if (w.Count == 0 || x < X(w.Start) || x > X(w.End - 1)) return false;
-            long right = Bound(w.Start, w.End, x, true);
-            long index = right - 1;
-            _store.TryRead(index, out float y);
-            if (X(index) != x)
+            _store.TryRead(right, out float next);
+            if (!float.IsFinite(y) || !float.IsFinite(next)) return XyHit.Gap;
+            if (x - X(index) > X(right) - x)
             {
-                _store.TryRead(right, out float next);
-                if (!float.IsFinite(y) || !float.IsFinite(next)) return false;
-                if (x - X(index) > X(right) - x)
-                {
-                    index = Bound(right, w.End, X(right), true) - 1;
-                    _store.TryRead(index, out y);
-                }
+                index = Bound(right, w.End, X(right), true) - 1;
+                _store.TryRead(index, out y);
             }
-            sample = new(X(index), y);
-            return true;
         }
+        return XyHit.At(new(X(index), y));
     }
 
     internal override (double Left, double Right, double Bottom, double Top)? Extent

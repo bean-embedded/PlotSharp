@@ -105,10 +105,9 @@ public sealed class StreamingXySource : XySource, ILiveXySource
         return new(x, StaticXySource.FromOwnedArray(samples), statistics);
     }
 
-    /// <inheritdoc/>
-    public override bool TryGetNearestSample(double x, out XySample sample)
+    internal override XyHit Lookup(double x)
     {
-        lock (_gate) return Window.TryGetNearestSample(x, out sample);
+        lock (_gate) return Window.Lookup(x);
     }
 
     internal override void Project(AxisRange range, int columns, List<XySample> result)

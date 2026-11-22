@@ -69,6 +69,11 @@ try
     using var frame = replay.CaptureRenderedFrame() ?? throw new InvalidOperationException("No rendered frame.");
     if (frame.PixelSize.Width < 300 || !history.TryGetNearestSample(rows[^1].X, out var p) || p != rows[^1])
         throw new InvalidDataException("Replay did not restore the measured samples.");
+    plot.IsSampleCursorEnabled = true;
+    replay.MouseMove(new Point(plot.Bounds.Width / 2, plot.Bounds.Height / 2));
+    using var cursorFrame = replay.CaptureRenderedFrame();
+    if (plot.SampleCursor is not { } cursor || !history.TryGetNearestSample(cursor.X, out var raw) || cursor.Readings.Single().Sample != raw)
+        throw new InvalidDataException("Package cursor did not read the original recording.");
     if (appends != 2 || renders == 0 || coalesced == 0) throw new InvalidDataException("Missing host diagnostics.");
     Console.WriteLine($"Package smoke passed. Recorded {rows.Length} working-set samples, rendered {frame.PixelSize}.");
 }

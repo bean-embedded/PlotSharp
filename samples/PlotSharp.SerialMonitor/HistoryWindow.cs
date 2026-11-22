@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using PlotSharp.Avalonia;
 using PlotSharp.Core;
 
@@ -16,7 +17,7 @@ internal sealed class HistoryWindow : Window
         MinWidth = 720;
         MinHeight = 530;
         var overview = new PlotView { IsXRangeSelectionEnabled = true, Name = "Overview" };
-        var detail = new PlotView { Name = "Detail" };
+        var detail = new PlotView { Name = "Detail", IsSampleCursorEnabled = true };
         overview.YAxis.Title = "总览 · 幅值 (V)";
         detail.YAxis.Title = "细节 · 幅值 (V)";
         detail.XAxis.Title = "时间 (s)";
@@ -25,7 +26,7 @@ internal sealed class HistoryWindow : Window
         {
             var source = UniformChannelSource.FromChannel(record, channel);
             overview.Series.Add(new(source) { UsePeakEnvelope = true });
-            detail.Series.Add(new(source) { UsePeakEnvelope = true });
+            detail.Series.Add(new(source) { Name = $"CH{channel + 1}", UsePeakEnvelope = true });
         }
         var full = new PlotViewport(new(0, 10), new(-.6, 4));
         overview.SetViewRange(full);
@@ -49,9 +50,14 @@ internal sealed class HistoryWindow : Window
         reset.Click += (_, _) => { overview.SetViewRange(full); detail.SetViewRange(full); };
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { mode, spike, reset, readout } };
         var hint = new TextBlock { Text = "总览图上按住 Shift + 左键拖选时间段，Esc 取消。细节图可滚轮缩放、拖动平移。" };
-        var grid = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,Auto,2*,3*"), RowSpacing = 6 };
-        Grid.SetRow(hint, 1); Grid.SetRow(overview, 2); Grid.SetRow(detail, 3);
-        grid.Children.Add(toolbar); grid.Children.Add(hint); grid.Children.Add(overview); grid.Children.Add(detail);
+        var samples = new TextBlock { Name = "SampleReadout", Text = SampleReadoutText.Hint, TextWrapping = TextWrapping.Wrap };
+        detail.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == PlotView.SampleCursorProperty) samples.Text = SampleReadoutText.Format(detail.SampleCursor);
+        };
+        var grid = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,Auto,2*,3*,Auto"), RowSpacing = 6 };
+        Grid.SetRow(hint, 1); Grid.SetRow(overview, 2); Grid.SetRow(detail, 3); Grid.SetRow(samples, 4);
+        grid.Children.Add(toolbar); grid.Children.Add(hint); grid.Children.Add(overview); grid.Children.Add(detail); grid.Children.Add(samples);
         Content = grid;
     }
 
