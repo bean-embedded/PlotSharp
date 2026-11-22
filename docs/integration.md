@@ -43,6 +43,19 @@ plot.FollowLatest(10);
 
 使用 `TryGetDataPosition` 把本地指针位置变成业务坐标，再向各可见系列的 `Source.TryGetNearestSample` 读取原始 X/Y。等距选较小 X，同 X 选末点；缺口内部无命中，精确命中非有限值保留缺样值。CSV 导出应保留原始 X/Y 和 `BreakBefore`。暂停跟随只固定视口，采集继续。要在环形覆盖后回看原值，保存 `CaptureRange` 返回的独立快照。
 
+### 总览拖选与细节图
+
+`PlotView.IsXRangeSelectionEnabled` 默认关闭。启用后，Shift + 左键在绘图区拖出横向区间。用户松开时，控件按 X 升序提交一次 `XRangeSelected` 事件。拖出绘图区会将端点限制在可见 X 范围；Esc、丢失捕获和小于 3 DIP 的横向移动保留上一次选区。实时图开始拖选时暂停该图的跟随，采集继续写入。
+
+```csharp
+overview.IsXRangeSelectionEnabled = true;
+overview.SelectedXRange = detail.ViewRange.X;
+overview.XRangeSelected += (_, e) => detail.SetXRange(e.Range);
+detail.ViewRangeChanged += (_, e) => overview.SelectedXRange = e.Current.X;
+```
+
+`SelectedXRange` 使用业务坐标，支持双向绑定，设置为 `null` 可清除高亮。宿主程序赋值只更新高亮，因此细节图可以反向标记自己在总览中的位置。两张图可共享同一数据源，只有 `CaptureRange` 才会复制区间样本。两图生命周期不同时，应在关闭其中一图时解除这些事件订阅。
+
 ### 高密度全览的峰值包络
 
 创建系列时可写成 `new LineSeries(source) { UsePeakEnvelope = true }`。这项设置适用于同步采样、静态 XY 和实时 XY。全览时，每个像素列按连续段填充最低值到最高值的范围；峰值、缺样和断段保留。同一列内的折返顺序要放大后查看。稀疏视口使用原始折线。包络支持不透明纯色，透明或渐变曲线沿用普通描边。是否开启由每条系列独立设置，默认关闭。

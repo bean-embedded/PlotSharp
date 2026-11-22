@@ -62,6 +62,10 @@ public sealed partial class PlotView : Control
         base.OnPropertyChanged(change);
         if (change.Property == SeriesProperty && _collection != null) Observe(Series);
         if (change.Property == ShowGridProperty) InvalidateVisual();
+        if (change.Property == SelectedXRangeProperty) RefreshSelectionBand();
+        if (change.Property == IsXRangeSelectionEnabledProperty && !IsXRangeSelectionEnabled) CancelSelection();
+        if (change.Property == BoundsProperty && change.OldValue is Rect old && old.Size != Bounds.Size)
+            CancelSelection();
     }
     private void Observe(ObservableCollection<LineSeries>? collection)
     {
@@ -97,8 +101,10 @@ public sealed partial class PlotView : Control
         if (next.X.Span <= 0 || next.Y.Span <= 0) throw new ArgumentOutOfRangeException(nameof(next));
         if (ViewRange == next) return;
         if (reason != ViewRangeChangeReason.Follow) PauseFollowing();
+        if (next.X != ViewRange.X) CancelSelection();
         var previous = ViewRange;
         ViewRange = next;
+        _selectionBand?.InvalidateVisual();
         InvalidateVisual();
         ViewRangeChanged?.Invoke(this, new(previous, next, reason));
     }
@@ -143,6 +149,7 @@ public sealed partial class PlotView : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        if (_selecting) { e.Handled = true; return; }
         if (e.Delta.Y == 0 || !TryGetDataPosition(e.GetPosition(this), out var x, out var y)) return;
         double factor = Math.Pow(.8, Math.Clamp(e.Delta.Y, -10, 10));
         var v = ViewRange;
@@ -160,6 +167,12 @@ public sealed partial class PlotView : Control
         _initial = ViewRange;
         _drag = e.Pointer;
         _drag.Capture(this);
+        if (IsXRangeSelectionEnabled && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            PauseFollowing();
+            _selecting = true;
+            EnsureSelectionBand().Focus();
+        }
         e.Handled = true;
     }
     /// <inheritdoc/>
@@ -167,6 +180,13 @@ public sealed partial class PlotView : Control
     {
         base.OnPointerMoved(e);
         if (_drag != e.Pointer || Area.Width <= 0 || Area.Height <= 0) return;
+        if (_selecting)
+        {
+            _selectionPreview = DragRange(e.GetPosition(this).X);
+            RefreshSelectionBand();
+            e.Handled = true;
+            return;
+        }
         var delta = e.GetPosition(this) - _origin;
         double dx = -delta.X / Area.Width * _initial.X.Span, dy = delta.Y / Area.Height * _initial.Y.Span;
         Interact(_initial.X.Min + dx, _initial.X.Max + dx, _initial.Y.Min + dy, _initial.Y.Max + dy);
@@ -180,12 +200,25 @@ public sealed partial class PlotView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_drag == e.Pointer && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) e.Pointer.Capture(null);
+        if (_drag != e.Pointer || e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var selected = _selecting ? DragRange(e.GetPosition(this).X) : null;
+        e.Pointer.Capture(null);
+        if (selected is { } range)
+        {
+            SetCurrentValue(SelectedXRangeProperty, (AxisRange?)range);
+            XRangeSelected?.Invoke(this, new(range));
+            e.Handled = true;
+        }
     }
     /// <inheritdoc/>
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        if (_drag == e.Pointer) _drag = null;
+        if (_drag != e.Pointer) return;
+        _drag = null;
+        if (!_selecting) return;
+        _selecting = false;
+        _selectionPreview = null;
+        RefreshSelectionBand();
     }
 }

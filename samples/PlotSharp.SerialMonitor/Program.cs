@@ -20,7 +20,8 @@ public sealed class MonitorApp : Application
     }
     public override void OnFrameworkInitializationCompleted()
     {
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.MainWindow = new MonitorWindow();
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.MainWindow = desktop.Args?.Contains("--history") == true ? new HistoryWindow() : new MonitorWindow();
         base.OnFrameworkInitializationCompleted();
     }
 }
