@@ -46,7 +46,10 @@ public sealed partial class PlotView
                 points = _trace;
             }
             var pen = new Pen(line.Stroke ?? palette[i % palette.Length], line.StrokeThickness);
-            DrawTrace(context, area, pen, points);
+            if (line.UsePeakEnvelope && points.Count > columns && pen.Brush is ISolidColorBrush { Color.A: 255, Opacity: 1 })
+                DrawPeakEnvelope(context, area, columns, pen, points);
+            else
+                DrawTrace(context, area, pen, points);
         }
         if (begin != 0) RecordTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
     }

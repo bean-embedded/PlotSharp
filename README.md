@@ -4,7 +4,7 @@
 
 ## 用包接入
 
-从主线 GitHub Actions 成功构建的 `PlotSharp-preview` 产物中解压两个 NuGet 包到同一目录，把该目录添加为 NuGet 源，再在 .NET 11 窗口项目安装 `PlotSharp.Avalonia`。预发布版本为 `0.1.0-preview.2`。纯采集服务可单独安装 `PlotSharp.Core`。[公共接口、线程与内存说明](docs/integration.md)
+从主线 GitHub Actions 成功构建的 `PlotSharp-preview` 产物中解压两个 NuGet 包到同一目录，把该目录添加为 NuGet 源，再在 .NET 11 窗口项目安装 `PlotSharp.Avalonia`。预发布版本为 `0.1.0-preview.3`。纯采集服务可单独安装 `PlotSharp.Core`。[公共接口、线程与内存说明](docs/integration.md)
 
 从源码复验打包时，先执行 `dotnet build PlotSharp.sln -c Release`，再在 PowerShell 运行 `./tests/PackageConsumer/Verify.ps1`。独立宿主从生成的包还原，录制进程工作集到 CSV，关闭采集窗口后重开回放并核对原始读数。
 
@@ -159,6 +159,13 @@ dotnet run --project benchmarks/PlotSharp.Benchmarks -c Release --no-build -- xy
 `xy-history` 接受 `1000000` 或 `10000000` 个静态有序 XY 点。探针报告一次性构建耗时与分配字节数，在 1920 列视口内分别回放平移和缩放，逐点核对完整扫描结果，再单独统计取点耗时 P50 和 P95。
 
 用 PowerShell 运行 `./benchmarks/Replay/Compare.ps1 -Xy` 可复测有序 XY 的三库离屏平移。每路视口含约 100 万点，输入带重复 X、非等间隔、单点尖峰和缺样。脚本在 1920 × 1080 画布上轮换引擎顺序，检查坐标与样本哈希，并从每个引擎的截图检验尖峰和断线。结果保存在 `artifacts/replay/`。
+
+四路各 1000 万点的短回放可直接比较普通折线与峰值包络。两次运行分别预热 8 帧、测量 24 帧，视口、批次和数据相同，每次使用新的报告文件名。
+
+```sh
+dotnet run --project benchmarks/Soak -c Release -- --replay artifacts/replay/line.jsonl
+dotnet run --project benchmarks/Soak -c Release -- --replay artifacts/replay/envelope.jsonl --peak-envelope
+```
 
 通用图同步组长稳命令为 `dotnet run --project benchmarks/Soak -c Release -- 28800 artifacts/soak/eight-hours.jsonl`。选择新的输出文件名。模拟设备每 20 ms 交付四路各 20000 点，每路保留最近 10 秒；后台持续写入，前台用 `PlotView` 绘制离屏位图并抽查批末的四路原始标记。每分钟保存实际序号、覆盖数、绘制 P95、工作集、私有内存和 GC 计数。完成记录包含最终接收量核对。
 

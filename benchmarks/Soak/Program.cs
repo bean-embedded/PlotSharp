@@ -10,8 +10,11 @@ using Avalonia.Threading;
 using PlotSharp.Avalonia;
 using PlotSharp.Core;
 
-if (args.Length != 2 || !int.TryParse(args[0], out int seconds) || seconds is < 1 or > 86400)
-    throw new ArgumentException("Usage: <seconds 1..86400> <new report.jsonl>");
+bool replay = args.FirstOrDefault() == "--replay";
+int seconds = 0;
+bool envelope = args.Length == 3 && args[2] == "--peak-envelope";
+if ((args.Length != 2 && !envelope) || (!replay && (!int.TryParse(args[0], out seconds) || seconds is < 1 or > 86400)))
+    throw new ArgumentException("Usage: <seconds 1..86400 | --replay> <new report.jsonl> [--peak-envelope]");
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[1]))!);
 using var log = new StreamWriter(new FileStream(args[1], FileMode.CreateNew, FileAccess.Write, FileShare.Read))
     { AutoFlush = true };
@@ -21,7 +24,7 @@ AppBuilder.Configure<Application>().UseSkia().UseHeadless(new() { UseHeadlessDra
 Application.Current!.Styles.Add(new FluentTheme());
 var group = new SynchronizedWaveformBuffer(channels, capacity, rate);
 var view = new PlotView();
-for (int c = 0; c < channels; c++) view.Series.Add(new(UniformChannelSource.FromChannel(group, c)));
+for (int c = 0; c < channels; c++) view.Series.Add(new(UniformChannelSource.FromChannel(group, c)) { UsePeakEnvelope = envelope });
 view.SetViewRange(new(new(-10, 0), new(-2, 5)));
 view.FollowLatest(10);
 var window = new Window { Content = view, Width = 2010, Height = 1158 };
@@ -32,6 +35,30 @@ var block = new float[batch * channels];
 for (int i = 0; i < batch; i++)
     for (int c = 0; c < channels; c++) block[i * channels + c] = (float)(c + Math.Sin(i * (.01 + c * .002)));
 for (int n = 0; n < capacity / batch; n++) group.AppendInterleaved(block);
+if (replay)
+{
+    // 每个视口都在同一批原始点提交后立即测量。两个显示模式分别启动进程，排除采集线程调度差异。
+    try
+    {
+        view.PauseFollowing();
+        var samples = new List<double>(24);
+        for (int frame = 1; frame <= 32; frame++)
+        {
+            AppendMarkedBatch(frame);
+            double right = (group.Available.End - 1) / (double)rate;
+            view.SetXRange(new(right - 10, right));
+            long begin = Stopwatch.GetTimestamp();
+            target.Render(view);
+            double ms = Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
+            if (frame > 8) samples.Add(ms);
+        }
+        var p95 = samples.Order().ElementAt((int)Math.Ceiling(.95 * samples.Count) - 1);
+        log.WriteLine(JsonSerializer.Serialize(new { envelope, channels, rate, capacity, batch, columns = 1920, renderP95Ms = p95, frameMs = samples }));
+        Console.WriteLine($"replay P95 = {p95:F2} ms");
+    }
+    finally { window.Close(); }
+    return;
+}
 var watch = Stopwatch.StartNew();
 var writer = Task.Run(WriteBatches);
 var frames = new List<double>(4096); // 每分钟清空，统计空间与总运行时长无关。
@@ -72,9 +99,14 @@ async Task WriteBatches()
         TimeSpan wait = TimeSpan.FromSeconds((double)n / hz) - watch.Elapsed;
         if (wait.TotalMilliseconds >= 1) await Task.Delay(wait).ConfigureAwait(false);
         // 各批末帧写入可由绝对序号反推的标记。四路同时校验，能发现跳批或读到半帧。
-        for (int c = 0; c < channels; c++) block[block.Length - channels + c] = c + (n % 127) / 128f;
-        group.AppendInterleaved(block);
+        AppendMarkedBatch(n);
     }
+}
+
+void AppendMarkedBatch(int n)
+{
+    for (int c = 0; c < channels; c++) block[block.Length - channels + c] = c + (n % 127) / 128f;
+    group.AppendInterleaved(block);
 }
 
 void VerifyTail()
@@ -95,7 +127,7 @@ void Report(string phase)
     process.Refresh();
     frames.Sort();
     var w = group.Available;
-    var report = new { phase, utc = DateTimeOffset.UtcNow, elapsedSeconds = watch.Elapsed.TotalSeconds,
+    var report = new { phase, envelope, utc = DateTimeOffset.UtcNow, elapsedSeconds = watch.Elapsed.TotalSeconds,
         requestedSeconds = seconds, channels, rate, batch, capacity, acceptedPerChannel = w.End,
         retainedPerChannel = w.Count, evictedPerChannel = w.Start, totalFrames, rawChecks = checks,
         intervalFrames = frames.Count, renderP95Ms = frames.Count == 0 ? (double?)null : frames[(int)Math.Ceiling(.95 * frames.Count) - 1],
