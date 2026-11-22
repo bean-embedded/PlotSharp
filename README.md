@@ -152,6 +152,8 @@ dotnet run --project benchmarks/PlotSharp.Benchmarks -c Release --no-build -- xy
 
 `xy-history` 接受 `1000000` 或 `10000000` 个静态有序 XY 点。探针报告一次性构建耗时与分配字节数，在 1920 列视口内分别回放平移和缩放，逐点核对完整扫描结果，再单独统计取点耗时 P50 和 P95。
 
+用 PowerShell 运行 `./benchmarks/Replay/Compare.ps1 -Xy` 可复测有序 XY 的三库离屏平移。每路视口含约 100 万点，输入带重复 X、非等间隔、单点尖峰和缺样。脚本在 1920 × 1080 画布上轮换引擎顺序，检查坐标与样本哈希，并从每个引擎的截图检验尖峰和断线。结果保存在 `artifacts/replay/`。
+
 测试包含随机窗口与原始数据对照、环绕、尖峰/缺口、跨块上升/下降沿、后台继续写时的冻结所有权，以及真实 Skia 像素、滚轮和 Demo 按钮的无头测试。要重新导出上方截图，可在运行测试前将 `PLOTSHARP_PREVIEW_DIR` 设置为目标目录。
 
 探针为**单线程、非限速的 Core 测量**，同一同步组内 4 个通道各保留 100 万点，每轮追加 16,667 点/通道，再查询各自整个窗口（1920 列）。预热 30 轮，统计 120 轮，写入和查询分别计时。**不含** UI 绘制、实际上屏、设备输入延迟或竞品；不要将它换算成 FPS。另有 [三库 1080p 离屏平移对照、实测结果和复跑命令](docs/benchmarks/four-channel-replay.md)。[实时压力基线](docs/benchmarks/live-stress.md)单独测原生窗口在滚动写入时的 UI 更新间隔与批次覆盖延迟；两者均不等于显示器上屏时间。Windows 可试用 `--low-latency`；[刷新调度对照与进程级呈现测量](docs/benchmarks/refresh-latency.md)区分了 UI 完成和交换链显示。本轮的[真实窗口复测、随机噪声代价和直接 Skia 批量绘制实验](docs/benchmarks/dense-waveform.md)单独列出；Skia 原型不改变控件默认后端。全项目目标见 [路线图](ROADMAP.zh-CN.md)。

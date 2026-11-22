@@ -25,3 +25,6 @@ jobs:
       - name: Check native Skia experiment matches the standard replay pixels
         shell: pwsh
         run: ./benchmarks/Replay/Compare.ps1 -SkiaExperiment -NoBuild -Rounds 1 -OutputDirectory artifacts/ci-skia
+      - name: Check irregular XY spike and gap in all three engines
+        shell: pwsh
+        run: ./benchmarks/Replay/Compare.ps1 -Xy -NoBuild -Rounds 1 -OutputDirectory artifacts/ci-xy
