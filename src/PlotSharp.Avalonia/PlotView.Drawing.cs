@@ -13,6 +13,7 @@ public sealed partial class PlotView
     private static readonly IBrush[] DarkPalette = [Brushes.Turquoise, Brushes.Gold, Brushes.Plum, Brushes.LightSkyBlue];
     private static readonly IBrush[] LightPalette = [Brushes.Teal, Brushes.DarkOrange, Brushes.DarkMagenta, Brushes.RoyalBlue];
 
+    /// <inheritdoc/>
     public override void Render(DrawingContext context)
     {
         base.Render(context);

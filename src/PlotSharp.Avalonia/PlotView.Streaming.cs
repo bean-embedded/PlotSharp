@@ -6,6 +6,7 @@ namespace PlotSharp.Avalonia;
 
 public sealed partial class PlotView
 {
+    /// <summary><see cref="IsFollowing"/> 的 Avalonia 属性标识。</summary>
     public static readonly DirectProperty<PlotView, bool> IsFollowingProperty =
         AvaloniaProperty.RegisterDirect<PlotView, bool>(nameof(IsFollowing), view => view.IsFollowing);
     private ILiveXySource[] _streams = [];
@@ -13,6 +14,7 @@ public sealed partial class PlotView
     private bool _following;
     private double _followSpan;
 
+    /// <summary>此图当前是否自动跟随可见实时源的最新 X。</summary>
     public bool IsFollowing => _following;
 
     /// <summary>让本图的 X 右端跟随所有可见实时源中最大的最新坐标，保留当前 Y 范围。</summary>

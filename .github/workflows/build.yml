@@ -28,3 +28,11 @@ jobs:
       - name: Check irregular XY spike and gap in all three engines
         shell: pwsh
         run: ./benchmarks/Replay/Compare.ps1 -Xy -NoBuild -Rounds 1 -OutputDirectory artifacts/ci-xy
+      - name: Install preview packages in an independent host and replay a recording
+        shell: pwsh
+        run: ./tests/PackageConsumer/Verify.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlotSharp-preview
+          path: artifacts/packages/*.nupkg
+          if-no-files-found: error

@@ -15,10 +15,15 @@ public abstract class WaveformGroup : IWaveformSource
     internal object ReadGate => Gate;
     internal SampleStore StoreAt(int channel) => Stores[channel];
 
+    /// <summary>共用同一采样时钟的通道数。</summary>
     public int ChannelCount => Stores.Length;
+    /// <inheritdoc/>
     public double SampleRate { get; }
+    /// <inheritdoc/>
     public SampleWindow Available { get { lock (Gate) return Stores[0].Available; } }
+    /// <inheritdoc/>
     public bool TryRead(long index, out float value) { lock (Gate) return Stores[0].TryRead(index, out value); }
+    /// <inheritdoc/>
     public SampleWindow Project(long? start, int count, int pixelWidth, List<TracePoint> destination)
     { lock (Gate) return Stores[0].Project(start, count, pixelWidth, destination); }
 
@@ -69,10 +74,12 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
     private float _previous;
     private long? _edgeIndex;
     private FrozenWaveformGroup? _capture;
+    /// <summary>每路最多保留的原始点数。</summary>
     public int Capacity { get; }
     /// <summary>最后一份完整捕获。连续模式会替换引用，不修改已经交给调用者的快照。</summary>
     public FrozenWaveformGroup? Capture { get { lock (Gate) return _capture; } }
 
+    /// <summary>创建按完整交错帧写入的同步缓冲。容量按每路样本数计算。</summary>
     public SynchronizedWaveformBuffer(int channelCount, int capacity, double sampleRate)
         : base(CreateStores(channelCount, capacity, sampleRate), sampleRate) => Capacity = capacity;
 
@@ -153,10 +160,12 @@ public sealed class SynchronizedWaveformBuffer : WaveformGroup, IWaveformUpdateS
             _armed = trigger; _edgeIndex = null; _capture = null;
         }
     }
+    /// <summary>取消触发等待并清除当前捕获引用。</summary>
     public void CancelSingle() => CancelTrigger();
 
     /// <summary>取消当前触发任务并清空最新捕获引用，不清空采样历史或调用者已经持有的快照。</summary>
     public void CancelTrigger() { lock (Gate) { _armed = null; _edgeIndex = null; _capture = null; } }
+    /// <summary>复制当前保留的全部原始历史，用于独立回看。</summary>
     public FrozenWaveformGroup Freeze() { lock (Gate) return Snapshot(Stores[0].Available, null, null, null); }
     private FrozenWaveformGroup Snapshot(SampleWindow window, long? edge, int? channel, SingleTrigger? settings) =>
         new(Array.ConvertAll(Stores, s => s.Copy(window)), SampleRate, edge, channel, settings);
@@ -173,7 +182,9 @@ public sealed class FrozenWaveformGroup : WaveformGroup
         TriggerSettings = settings;
         FirstChannel = new(stores[0], rate, edge, settings);
     }
+    /// <summary>触发边沿的绝对样本序号，手动冻结时为空。</summary>
     public long? TriggerIndex { get; }
+    /// <summary>触发通道的零基下标，手动冻结时为空。</summary>
     public int? TriggerChannel { get; }
     /// <summary>捕获这份快照时使用的触发配置，不随采集端重新布防而改变。手动冻结时为 null。</summary>
     public SingleTrigger? TriggerSettings { get; }

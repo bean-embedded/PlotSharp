@@ -10,9 +10,12 @@ public readonly record struct ChannelScale(double UnitsPerDivision, double ZeroO
 
 public sealed partial class WaveformView
 {
+    /// <summary>时基横向分格数。</summary>
     public const int HorizontalDivisions = 10;
+    /// <summary>幅度纵向分格数。</summary>
     public const int VerticalDivisions = 6;
 
+    /// <summary><see cref="ShowChannelZeroMarkers"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<bool> ShowChannelZeroMarkersProperty =
         AvaloniaProperty.Register<WaveformView, bool>(nameof(ShowChannelZeroMarkers));
 

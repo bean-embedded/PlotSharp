@@ -13,24 +13,31 @@ namespace PlotSharp.Avalonia;
 /// <summary>共享时间轴的等间隔波形控件。Source 可在 XAML 中绑定；视口操作在 UI 线程执行，采集线程只写数据源。</summary>
 public sealed partial class WaveformView : Control
 {
+    /// <summary><see cref="Source"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<IWaveformSource?> SourceProperty =
         AvaloniaProperty.Register<WaveformView, IWaveformSource?>(nameof(Source));
+    /// <summary>用于绘制、读数和跟随的等间隔采样源。</summary>
     public IWaveformSource? Source { get => GetValue(SourceProperty); set => SetValue(SourceProperty, value); }
 
     /// <summary>跟随尾部时，滚轮只改变时基，不定位历史。实时监视可启用；快照回看应关闭以保留鼠标锚点。</summary>
     public bool KeepFollowingOnWheelZoom { get; set; }
 
+    /// <summary><see cref="ShowGrid"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<bool> ShowGridProperty =
         AvaloniaProperty.Register<WaveformView, bool>(nameof(ShowGrid), true);
+    /// <summary>显示横纵轴参考网格。</summary>
     public bool ShowGrid { get => GetValue(ShowGridProperty); set => SetValue(ShowGridProperty, value); }
+    /// <summary><see cref="BatchSampleMarkers"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<bool> BatchSampleMarkersProperty =
         AvaloniaProperty.Register<WaveformView, bool>(nameof(BatchSampleMarkers));
     /// <summary>放大时将分开的采样圆点按通道合并提交。可缩短某些设备的起步尖峰，但日常帧不一定更快，默认关闭。</summary>
     public bool BatchSampleMarkers { get => GetValue(BatchSampleMarkersProperty); set => SetValue(BatchSampleMarkersProperty, value); }
+    /// <summary><see cref="LiveTriggerLevel"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<float?> LiveTriggerLevelProperty =
         AvaloniaProperty.Register<WaveformView, float?>(nameof(LiveTriggerLevel));
     /// <summary>实时源的触发电平参考线；null 表示隐藏。内置快照显示捕获时的电平，与当前设置无关。</summary>
     public float? LiveTriggerLevel { get => GetValue(LiveTriggerLevelProperty); set => SetValue(LiveTriggerLevelProperty, value); }
+    /// <summary><see cref="LiveTriggerChannel"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<int> LiveTriggerChannelProperty =
         AvaloniaProperty.Register<WaveformView, int>(nameof(LiveTriggerChannel));
     /// <summary>实时触发电平使用哪一路的显示刻度，从 0 起。仅影响标线，不改变采集端设置。</summary>
@@ -45,6 +52,7 @@ public sealed partial class WaveformView : Control
     private static readonly Histogram<double> GeometryTime = Meter.CreateHistogram<double>("plotsharp.geometry.record", "ms");
     private static readonly IBrush BackgroundBrush = Brush.Parse("#10191F");
     private static readonly IBrush[] Palette = [Brush.Parse("#FFCF63"), Brush.Parse("#60DACE"), Brush.Parse("#DF95E8"), Brush.Parse("#7BA9FF")];
+    /// <summary>返回零基通道下标对应的默认画刷。</summary>
     public static IBrush ChannelBrush(int channel)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(channel);
@@ -68,8 +76,10 @@ public sealed partial class WaveformView : Control
     private double _yMin = -1, _yMax = 2;
     private Pen[] _pens = [];
     private double _penScale;
+    /// <summary>当前绘制的绝对样本区间。</summary>
     public SampleWindow VisibleWindow { get; private set; }
 
+    /// <summary>创建等间隔采样与示波器回看控件。</summary>
     public WaveformView()
     {
         ClipToBounds = true;
@@ -86,8 +96,10 @@ public sealed partial class WaveformView : Control
         InvalidateVisual();
     }
 
+    /// <inheritdoc/>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     { base.OnAttachedToVisualTree(e); _attached = true; ConfigureRefresh(); }
+    /// <inheritdoc/>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     { _attached = false; ConfigureRefresh(); base.OnDetachedFromVisualTree(e); }
 
@@ -102,6 +114,7 @@ public sealed partial class WaveformView : Control
         else if (Source is not (null or FrozenWaveform or FrozenWaveformGroup)) _refresh.Start();
     }
 
+    /// <inheritdoc/>
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -139,6 +152,7 @@ public sealed partial class WaveformView : Control
         InvalidateVisual();
     }
 
+    /// <summary>查询零基通道的显示状态。</summary>
     public bool IsChannelVisible(int channel) => _visible[channel] is not null;
 
     /// <summary>在同一个采样序号上读取所有通道。非有限值表示该路缺口，其他通道读数仍然有效。</summary>
@@ -170,6 +184,7 @@ public sealed partial class WaveformView : Control
     private long IndexAt(double x) => VisibleWindow.Start + (long)Math.Round(Fraction(x) * Math.Max(0, VisibleWindow.Count - 1));
     private double Fraction(double x) => Math.Clamp(x / Math.Max(1, Bounds.Width), 0, 1);
 
+    /// <inheritdoc/>
     public override void Render(DrawingContext context)
     {
         _subscription?.BeginRender();
@@ -305,6 +320,7 @@ public sealed partial class WaveformView : Control
         context.DrawGeometry(null, pen, geometry);
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
@@ -319,6 +335,7 @@ public sealed partial class WaveformView : Control
         e.Handled = true;
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -329,6 +346,7 @@ public sealed partial class WaveformView : Control
         _dragPointer = e.Pointer;
         e.Pointer.Capture(this); e.Handled = true;
     }
+    /// <inheritdoc/>
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -337,11 +355,13 @@ public sealed partial class WaveformView : Control
         else if (_dragX is double x) SetWindow(_dragStart + (long)Math.Round((x - e.GetPosition(this).X)
             * Math.Max(1, VisibleWindow.Count - 1) / Math.Max(1, Bounds.Width)), _count);
     }
+    /// <inheritdoc/>
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
         if (e.Pointer == _dragPointer && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) EndDrag();
     }
+    /// <inheritdoc/>
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         if (e.Pointer == _dragPointer) { _dragPointer = null; _dragX = null; _movingCursor = null; }

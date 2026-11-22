@@ -6,6 +6,7 @@ public readonly record struct SampleCursors(long? A, long? B);
 /// <summary>当前通道的原始读数。差值均为 B − A；null 表示无法测量，而非零。</summary>
 public readonly record struct CursorMeasurement(float? ValueA, float? ValueB, double? DeltaSeconds)
 {
+    /// <summary>B 减去 A 的原始幅值差；任一值缺失时为空。</summary>
     public double? DeltaValue => (double?)ValueB - ValueA;
 
     /// <summary>时间间隔绝对值的倒数。只有 A、B 跨越一个周期时，才等于信号频率。</summary>

@@ -2,6 +2,12 @@
 
 面向 .NET 11 / Avalonia 的曲线库。`PlotView` 支持单 Y 轴多条有序 XY 折线，每条曲线可以有自己的 X、点数和间隔。`WaveformView` 用于等间隔采样、多路同步捕获和示波器回看。
 
+## 用包接入
+
+从主线 GitHub Actions 成功构建的 `PlotSharp-preview` 产物中解压两个 NuGet 包到同一目录，把该目录添加为 NuGet 源，再在 .NET 11 窗口项目安装 `PlotSharp.Avalonia`。预发布版本为 `0.1.0-preview.1`。纯采集服务可单独安装 `PlotSharp.Core`。[公共接口、线程与内存说明](docs/integration.md)
+
+从源码复验打包时，先执行 `dotnet build PlotSharp.sln -c Release`，再在 PowerShell 运行 `./tests/PackageConsumer/Verify.ps1`。独立宿主从生成的包还原，录制进程工作集到 CSV，关闭采集窗口后重开回放并核对原始读数。
+
 ## 模拟串口监视器
 
 ```sh

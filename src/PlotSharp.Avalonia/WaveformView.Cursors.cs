@@ -7,6 +7,7 @@ namespace PlotSharp.Avalonia;
 
 public sealed partial class WaveformView
 {
+    /// <summary><see cref="IsCursorMeasurementEnabled"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<bool> IsCursorMeasurementEnabledProperty =
         AvaloniaProperty.Register<WaveformView, bool>(nameof(IsCursorMeasurementEnabled));
     /// <summary>在内置冻结/触发快照上启用 A/B。关闭测量或更换数据源时清除游标；实时源始终保留拖动平移。</summary>
@@ -16,6 +17,7 @@ public sealed partial class WaveformView
         set => SetValue(IsCursorMeasurementEnabledProperty, value);
     }
 
+    /// <summary><see cref="Cursors"/> 的 Avalonia 属性标识。</summary>
     public static readonly DirectProperty<WaveformView, SampleCursors> CursorsProperty =
         AvaloniaProperty.RegisterDirect<WaveformView, SampleCursors>(nameof(Cursors), view => view.Cursors);
     private SampleCursors _cursors;

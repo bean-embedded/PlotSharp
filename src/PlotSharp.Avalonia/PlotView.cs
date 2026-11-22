@@ -10,8 +10,10 @@ namespace PlotSharp.Avalonia;
 /// <summary>线性坐标的有序 XY 图。系列、视口和事件从 UI 线程访问。</summary>
 public sealed partial class PlotView : Control
 {
+    /// <summary><see cref="Series"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<ObservableCollection<LineSeries>> SeriesProperty =
         AvaloniaProperty.Register<PlotView, ObservableCollection<LineSeries>>(nameof(Series));
+    /// <summary><see cref="ShowGrid"/> 的 Avalonia 属性标识。</summary>
     public static readonly StyledProperty<bool> ShowGridProperty = AvaloniaProperty.Register<PlotView, bool>(nameof(ShowGrid), true);
     private readonly HashSet<LineSeries> _observed = [];
     private readonly ObservableCollection<LineSeries> _defaultSeries = [];
@@ -19,13 +21,20 @@ public sealed partial class PlotView : Control
     private IPointer? _drag;
     private Point _origin;
     private PlotViewport _initial;
+    /// <summary>在 UI 线程维护的系列集合，支持绑定和整体替换。</summary>
     public ObservableCollection<LineSeries> Series { get => GetValue(SeriesProperty) ?? _defaultSeries; set => SetValue(SeriesProperty, value); }
+    /// <summary>显示横纵轴参考网格。</summary>
     public bool ShowGrid { get => GetValue(ShowGridProperty); set => SetValue(ShowGridProperty, value); }
+    /// <summary>横轴标题及显示设置。</summary>
     public PlotAxis XAxis { get; } = new();
+    /// <summary>纵轴标题及显示设置。</summary>
     public PlotAxis YAxis { get; } = new();
+    /// <summary>横纵轴当前显示的业务坐标范围。</summary>
     public PlotViewport ViewRange { get; private set; } = new(new(0, 1), new(0, 1));
+    /// <summary>实际视口变化后在 UI 线程通知宿主。</summary>
     public event EventHandler<ViewRangeChangedEventArgs>? ViewRangeChanged;
 
+    /// <summary>创建空的通用 XY 曲线控件，初始范围为 0 到 1。</summary>
     public PlotView()
     {
         ClipToBounds = true;
@@ -34,17 +43,20 @@ public sealed partial class PlotView : Control
         YAxis.PropertyChanged += OnAppearanceChanged;
     }
 
+    /// <inheritdoc/>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         Observe(Series);
     }
+    /// <inheritdoc/>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         Observe(null);
         _drag?.Capture(null);
         base.OnDetachedFromVisualTree(e);
     }
+    /// <inheritdoc/>
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -76,7 +88,9 @@ public sealed partial class PlotView : Control
         InvalidateVisual();
     }
 
+    /// <summary>在 UI 线程同时设置横纵轴范围。</summary>
     public void SetViewRange(PlotViewport range) => Change(range, ViewRangeChangeReason.Programmatic);
+    /// <summary>设置横轴并保留纵轴范围，可用于多图联动。</summary>
     public void SetXRange(AxisRange x) => SetViewRange(new(x, ViewRange.Y));
     private void Change(PlotViewport next, ViewRangeChangeReason reason)
     {
@@ -89,6 +103,7 @@ public sealed partial class PlotView : Control
         ViewRangeChanged?.Invoke(this, new(previous, next, reason));
     }
 
+    /// <summary>根据所有可见系列的有限坐标与数值适配视口。</summary>
     public void FitToData()
     {
         PauseFollowing();
@@ -113,6 +128,7 @@ public sealed partial class PlotView : Control
     }
 
     private Rect Area => new(68, 26, Math.Max(0, Bounds.Width - 90), Math.Max(0, Bounds.Height - 78));
+    /// <summary>将控件内的 DIP 位置转换为业务坐标，绘图区外返回 false。</summary>
     public bool TryGetDataPosition(Point local, out double x, out double y)
     {
         x = y = default;
@@ -123,6 +139,7 @@ public sealed partial class PlotView : Control
         return true;
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
@@ -133,6 +150,7 @@ public sealed partial class PlotView : Control
                  y + (v.Y.Min - y) * factor, y + (v.Y.Max - y) * factor);
         e.Handled = true;
     }
+    /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -144,6 +162,7 @@ public sealed partial class PlotView : Control
         _drag.Capture(this);
         e.Handled = true;
     }
+    /// <inheritdoc/>
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -157,11 +176,13 @@ public sealed partial class PlotView : Control
         if (AxisRange.IsValid(left, right) && AxisRange.IsValid(bottom, top))
             Change(new(new(left, right), new(bottom, top)), ViewRangeChangeReason.Interaction);
     }
+    /// <inheritdoc/>
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
         if (_drag == e.Pointer && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) e.Pointer.Capture(null);
     }
+    /// <inheritdoc/>
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);

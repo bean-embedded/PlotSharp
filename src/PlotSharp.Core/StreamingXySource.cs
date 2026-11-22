@@ -4,6 +4,7 @@ namespace PlotSharp.Core;
 public readonly record struct SourceStatistics(long TotalAccepted, int RetainedCount, long EvictedCount,
     (double Min, double Max)? RetainedXRange);
 
+/// <summary>请求区间、实际保留的原始样本及同一提交版本的统计。</summary>
 public sealed record XyCapture(AxisRange RequestedRange, StaticXySource Samples, SourceStatistics Statistics);
 
 /// <summary>单路有界 XY 历史。成功提交一批后即可复用输入数组；不同源可由各自的采集线程写入。</summary>
@@ -17,21 +18,25 @@ public sealed class StreamingXySource : XySource, ILiveXySource
     event Action? ILiveXySource.Updated { add => SamplesAppended += value; remove => SamplesAppended -= value; }
     double? ILiveXySource.LatestX => GetStatistics().RetainedXRange?.Max;
 
+    /// <summary>创建固定点数容量的单路缓冲。</summary>
     public StreamingXySource(int capacity)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         _storage = new XySample[capacity];
     }
 
+    /// <summary>每路最多保留的原始点数。</summary>
     public int Capacity => _storage.Length;
     private XyWindow Window => new(_storage, _first, _count);
 
+    /// <summary>整批校验并复制输入。成功返回后可归还输入缓冲，超过容量时保留最新点。</summary>
     public void Append(ReadOnlySpan<double> x, ReadOnlySpan<double> y, bool breakBeforeFirst = false)
     {
         if (x.Length != y.Length) throw new ArgumentException("X and Y lengths must match.", nameof(y));
         AppendCore(x, y, default, breakBeforeFirst);
     }
 
+    /// <summary>整批校验并复制输入。成功返回后可归还输入缓冲，超过容量时保留最新点。</summary>
     public void Append(ReadOnlySpan<XySample> samples) => AppendCore(default, default, samples, false);
 
     private void AppendCore(ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<XySample> samples, bool breakBeforeFirst)
@@ -68,6 +73,7 @@ public sealed class StreamingXySource : XySource, ILiveXySource
 
     private int Offset(int start, int length) => length < Capacity - start ? start + length : length - (Capacity - start);
 
+    /// <summary>在一次读取内取得累计接收、覆盖和仍可读取的坐标范围。</summary>
     public SourceStatistics GetStatistics()
     {
         lock (_gate) return Statistics();
@@ -92,6 +98,7 @@ public sealed class StreamingXySource : XySource, ILiveXySource
         return new(x, StaticXySource.FromOwnedArray(samples), statistics);
     }
 
+    /// <inheritdoc/>
     public override bool TryGetNearestSample(double x, out XySample sample)
     {
         lock (_gate) return Window.TryGetNearestSample(x, out sample);

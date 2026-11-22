@@ -3,6 +3,7 @@ namespace PlotSharp.Core;
 /// <summary>按绝对采样序号表示的半开区间 [Start, End)。例如 Start=100、Count=3 表示第 100、101、102 号样本。</summary>
 public readonly record struct SampleWindow(long Start, int Count)
 {
+    /// <summary>保留窗口末尾的下一采样序号。</summary>
     public long End => Start + Count;
 }
 
@@ -14,6 +15,7 @@ public interface IWaveformSource
 {
     /// <summary>采样率，单位为样本/秒；与 UI 刷新率无关。</summary>
     double SampleRate { get; }
+    /// <summary>当前可读取的绝对采样序号窗口。</summary>
     SampleWindow Available { get; }
     /// <summary>按绝对序号读原始值。false 表示样本不在保留范围内；读到范围内的 NaN 仍返回 true。</summary>
     bool TryRead(long index, out float value);

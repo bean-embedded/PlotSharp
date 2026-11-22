@@ -3,6 +3,7 @@ namespace PlotSharp.Core;
 /// <summary>业务坐标范围。创建视口时要求端点及跨度有限，区间查询包含两端。</summary>
 public readonly record struct AxisRange
 {
+    /// <summary>创建具有有限正跨度的闭区间。</summary>
     public AxisRange(double min, double max)
     {
         if (!IsValid(min, max)) throw new ArgumentOutOfRangeException(nameof(max), "Expected a finite increasing range.");
@@ -10,20 +11,26 @@ public readonly record struct AxisRange
         Max = max;
     }
 
+    /// <summary>区间下界。</summary>
     public double Min { get; }
+    /// <summary>区间上界。</summary>
     public double Max { get; }
+    /// <summary>上界与下界的差。</summary>
     public double Span => Max - Min;
     internal static bool IsValid(double min, double max) => min < max && double.IsFinite(max - min);
 }
 
+/// <summary>横纵轴分别使用业务单位的当前视口。</summary>
 public readonly record struct PlotViewport(AxisRange X, AxisRange Y);
 
 /// <summary>BreakBefore 表示从当前有效点重新起笔。非有限 Y 保留原值，绘制时断线。</summary>
 public readonly record struct XySample(double X, double Y, bool BreakBefore = false);
 
+/// <summary>按非递减 X 组织的一路原始曲线，可在多个视图中共享。</summary>
 public abstract class XySource
 {
     internal XySource() { }
+    /// <summary>按 X 读取最近的原始点。等距离选较小 X，重复 X 取末点；越界或落在缺口内返回 false。</summary>
     public abstract bool TryGetNearestSample(double x, out XySample sample);
     internal abstract (double Left, double Right, double Bottom, double Top)? Extent { get; }
     internal abstract void Project(AxisRange range, int columns, List<XySample> result);
@@ -36,6 +43,7 @@ public sealed class StaticXySource : XySource
     private readonly StaticXyIndex? _index;
     internal override (double Left, double Right, double Bottom, double Top)? Extent { get; }
 
+    /// <summary>校验并复制原始样本，X 须有限且非递减。构造完成后可复用输入。</summary>
     public StaticXySource(ReadOnlySpan<double> x, ReadOnlySpan<double> y)
     {
         if (x.Length != y.Length) throw new ArgumentException("X and Y lengths must match.", nameof(y));
@@ -45,6 +53,7 @@ public sealed class StaticXySource : XySource
         _index = StaticXyIndex.Create(_samples);
     }
 
+    /// <summary>校验并复制原始样本，X 须有限且非递减。构造完成后可复用输入。</summary>
     public StaticXySource(ReadOnlySpan<XySample> samples) : this(samples.ToArray()) { }
 
     internal static StaticXySource FromOwnedArray(XySample[] samples) => new(samples);
@@ -56,13 +65,16 @@ public sealed class StaticXySource : XySource
         _index = StaticXyIndex.Create(_samples);
     }
 
+    /// <summary>原始样本数，包含重复 X 及缺样点。</summary>
     public int Count => _samples.Length;
+    /// <summary>按原始写入顺序读取指定下标的样本。</summary>
     public XySample this[int index] => _samples[index];
 
     private XyWindow Window => new(_samples, 0, Count);
 
     /// <summary>返回所有落入闭区间的原始点所占的半开索引区间，保留重复 X。</summary>
     public Range FindRange(AxisRange x) => Window.FindRange(x);
+    /// <inheritdoc/>
     public override bool TryGetNearestSample(double x, out XySample sample) => Window.TryGetNearestSample(x, out sample);
     internal override void Project(AxisRange range, int columns, List<XySample> result) => Window.Project(range, columns, result, _index);
 }

@@ -1,0 +1,54 @@
+# PlotSharp 上位机接入
+
+面向 .NET 11 和 Avalonia 12.1.4。UI 项目引用 `PlotSharp.Avalonia`，它会自动引入 `PlotSharp.Core`。仅采集、存储和查询数据的服务可以单独引用 Core。
+
+## 三种数据来源
+
+| 数据来源 | 创建与写入 | 原始读数与所有权 |
+| --- | --- | --- |
+| 有序 XY 文件 | `new StaticXySource(x, y)` 或传入 `XySample[]` | 构造时复制。按 `FindRange` 返回的半开下标范围读取 `source[i]` 可保留重复 X |
+| 独立设备通道 | 每路一个 `StreamingXySource(capacity)`，调用 `Append(x, y, breakBeforeFirst)` 或 `Append(samples)` | 成功返回即可复用输入。最新一批对读者原子可见，超过容量会覆盖最老的点 |
+| 共用采样时钟 | 用 `SynchronizedWaveformBuffer.AppendInterleaved` 写整帧，使用 `UniformChannelSource.FromChannel(group, channel, xAtIndexZero)` 显示 | 按绝对序号除以采样率得到相对秒；同一图帧内同时读取组内所有可见通道。冻结组可按同样方式显示 |
+
+```csharp
+var temperature = new StreamingXySource(capacity: 60_000);
+var plot = new PlotView();
+plot.XAxis.Title = "经过时间 (s)";
+plot.YAxis.Title = "温度 (°C)";
+plot.Series.Add(new LineSeries(temperature) { Name = "箱内温度" });
+plot.SetViewRange(new(new(-10, 0), new(0, 120)));
+plot.FollowLatest(10);
+
+// 设备回调可在后台线程执行。X 是相对秒，须有限且逐路非递减。
+temperature.Append([0.00, 0.02, 0.05], [21.5, 21.6, 21.8]);
+```
+
+## 视图、回看与测量
+
+在 UI 线程维护 `PlotView.Series`。可绑定 `ObservableCollection<LineSeries>`，设置 `Source`、`Name`、`Stroke`、`StrokeThickness` 和 `IsVisible`。每个视图有自己的 X/Y 线性轴、`ShowGrid`、系列样式和跟随状态。滚轮围绕指针缩放，拖动平移。`FitToData()` 对可见曲线求范围。`SetViewRange` 设置两轴，`SetXRange` 可单独联动横轴。
+
+```csharp
+// 主图驱动详情的 X。详情的 Y 范围可独立设置。
+void LinkX(object? sender, ViewRangeChangedEventArgs e) => detail.SetXRange(e.Current.X);
+detail.SetXRange(plot.ViewRange.X);
+plot.ViewRangeChanged += LinkX;
+detailWindow.Closed += (_, _) => plot.ViewRangeChanged -= LinkX;
+
+plot.PauseFollowing();
+var capture = temperature.CaptureRange(plot.ViewRange.X);
+var stats = capture.Statistics;
+var last = capture.Samples.Count > 0 ? capture.Samples[^1] : (XySample?)null;
+plot.FollowLatest(10);
+```
+
+使用 `TryGetDataPosition` 把本地指针位置变成业务坐标，再向各可见系列的 `Source.TryGetNearestSample` 读取原始 X/Y。等距选较小 X，同 X 选末点；缺口内部无命中，精确命中非有限值保留缺样值。CSV 导出应保留原始 X/Y 和 `BreakBefore`。暂停跟随只固定视口，采集继续。要在环形覆盖后回看原值，保存 `CaptureRange` 返回的独立快照。
+
+## 线程、内存和诊断
+
+- 按批在任意采集线程写入。输入 X 无效、倒序或两列长度不同时整批拒绝。一个逻辑生产者负责一个通道的时间顺序，时间原点与设备丢包标记由宿主提供。
+- 视口、显示属性和集合在 UI 线程设置。多个视图共享数据源，关闭页签会解除该图订阅。采集任务由宿主管理。
+- `GetStatistics()` 提供累计接收、当前保留、累计覆盖及保留 X 范围。独立通道分别提交，需同一采样时钟时使用同步组。
+- 静态 XY 当前每点使用 24 字节的原始结构，4096 点起另建两级索引。流式源在构造时按容量分配，区间快照按实际保留点数复制。可在后台构造大记录或导出快照。
+- 同步采集的触发、时基、零位线与 A/B 测量由 `WaveformView`、`SynchronizedWaveformBuffer` 和 `FrozenWaveformGroup` 提供。
+
+完整示例见仓库的 `samples/PlotSharp.SerialMonitor`。
