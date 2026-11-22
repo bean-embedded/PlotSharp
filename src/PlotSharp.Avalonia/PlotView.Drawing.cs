@@ -1,0 +1,147 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Styling;
+using PlotSharp.Core;
+
+namespace PlotSharp.Avalonia;
+
+public sealed partial class PlotView
+{
+    private readonly List<XySample> _trace = [];
+    private static readonly IBrush[] DarkPalette = [Brushes.Turquoise, Brushes.Gold, Brushes.Plum, Brushes.LightSkyBlue];
+    private static readonly IBrush[] LightPalette = [Brushes.Teal, Brushes.DarkOrange, Brushes.DarkMagenta, Brushes.RoyalBlue];
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        bool dark = ActualThemeVariant == ThemeVariant.Dark;
+        var text = dark ? Brushes.LightGray : Brushes.DimGray;
+        var grid = new Pen(dark ? Brushes.DarkSlateGray : Brushes.Gainsboro, 1);
+        context.FillRectangle(dark ? Brushes.Black : Brushes.White, new Rect(Bounds.Size));
+        Rect area = Area;
+        if (area.Width < 20 || area.Height < 20) return;
+        DrawAxes(context, area, text, grid);
+        var palette = dark ? DarkPalette : LightPalette;
+        int columns = Math.Max(1, (int)Math.Ceiling(area.Width * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1)));
+        using var clip = context.PushClip(area);
+        for (int i = 0; i < Series.Count; i++)
+        {
+            var line = Series[i];
+            if (!line.IsVisible || line.Source == null) continue;
+            line.Source.Project(ViewRange.X, columns, _trace);
+            var pen = new Pen(line.Stroke ?? palette[i % palette.Length], line.StrokeThickness);
+            DrawTrace(context, area, pen);
+        }
+    }
+
+    private void DrawAxes(DrawingContext context, Rect area, IBrush ink, Pen grid)
+    {
+        int nx = Math.Clamp((int)(area.Width / 105), 1, 8), ny = Math.Clamp((int)(area.Height / 55), 1, 6);
+        foreach (double value in Ticks(ViewRange.X, nx))
+        {
+            double x = area.X + (value - ViewRange.X.Min) / ViewRange.X.Span * area.Width;
+            if (ShowGrid) context.DrawLine(grid, new(x, area.Y), new(x, area.Bottom));
+            var label = Text(FormatTick(ViewRange.X, value));
+            context.DrawText(label, new(Math.Clamp(x - label.Width / 2, 0, Math.Max(0, Bounds.Width - label.Width)), area.Bottom + 4));
+        }
+        foreach (double value in Ticks(ViewRange.Y, ny))
+        {
+            double y = area.Bottom - (value - ViewRange.Y.Min) / ViewRange.Y.Span * area.Height;
+            if (ShowGrid) context.DrawLine(grid, new(area.X, y), new(area.Right, y));
+            var label = Text(FormatTick(ViewRange.Y, value));
+            context.DrawText(label, new(Math.Max(0, area.X - label.Width - 6), y - label.Height / 2));
+        }
+        context.DrawRectangle(null, grid, area);
+        context.DrawText(Text(YAxis.Title), new(area.X, 3));
+        var title = Text(XAxis.Title);
+        context.DrawText(title, new(area.Center.X - title.Width / 2, area.Bottom + 25));
+        FormattedText Text(string value) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Typeface.Default, 12, ink);
+    }
+
+    private static IEnumerable<double> Ticks(AxisRange range, int count)
+    {
+        // 滚动时刻度固定在 1、2、5 的十进制倍数，便于读出跨帧时间差。
+        double ideal = range.Span / count;
+        double unit = Math.Pow(10, Math.Floor(Math.Log10(ideal)));
+        double ratio = ideal / unit;
+        double step = unit * (ratio <= 1 ? 1 : ratio <= 2 ? 2 : ratio <= 5 ? 5 : 10);
+        double tick = Math.Ceiling(range.Min / step) * step;
+        if (!double.IsFinite(tick) || tick + step == tick || tick > range.Max)
+        {
+            yield return range.Min;
+            yield return range.Max;
+            yield break;
+        }
+        for (int i = 0; i <= count + 1 && tick <= range.Max; i++)
+        {
+            yield return tick == 0 ? 0 : tick;
+            tick += step;
+        }
+    }
+
+    private static string FormatTick(AxisRange range, double value)
+    {
+        double magnitude = Math.Max(Math.Abs(range.Min), Math.Abs(range.Max));
+        int precision = Math.Clamp((int)(Math.Log10(magnitude) - Math.Log10(range.Span)) + 4, 4, 17);
+        return value.ToString($"G{precision}", CultureInfo.CurrentCulture);
+    }
+
+    private void DrawTrace(DrawingContext context, Rect area, Pen pen)
+    {
+        var geometry = new StreamGeometry();
+        using (var path = geometry.Open())
+        {
+            Point? last = null;
+            for (int i = 0; i < _trace.Count; i++)
+            {
+                var p = _trace[i];
+                if (p.BreakBefore)
+                {
+                    if (last.HasValue) path.EndFigure(false);
+                    last = null;
+                    if ((i + 1 == _trace.Count || _trace[i + 1].BreakBefore) && InRange(p.X, ViewRange.X) && InRange(p.Y, ViewRange.Y))
+                        context.DrawEllipse(pen.Brush, null, Map(p.X, p.Y), pen.Thickness, pen.Thickness);
+                    continue;
+                }
+                var previous = _trace[i - 1];
+                double x1 = previous.X, y1 = previous.Y, x2 = p.X, y2 = p.Y;
+                // 用业务坐标裁剪再转像素，避免极远的屏外点传入 Avalonia 几何。
+                if (!ClipAxis(ref x1, ref y1, ref x2, ref y2, ViewRange.X) ||
+                    !ClipAxis(ref y1, ref x1, ref y2, ref x2, ViewRange.Y)) continue;
+                Point a = Map(x1, y1), b = Map(x2, y2);
+                if (last != a)
+                {
+                    if (last.HasValue) path.EndFigure(false);
+                    path.BeginFigure(a, false);
+                }
+                path.LineTo(b);
+                last = b;
+            }
+            if (last.HasValue) path.EndFigure(false);
+        }
+        context.DrawGeometry(null, pen, geometry);
+
+        Point Map(double x, double y) => new(area.X + (x - ViewRange.X.Min) / ViewRange.X.Span * area.Width,
+                                             area.Bottom - (y - ViewRange.Y.Min) / ViewRange.Y.Span * area.Height);
+    }
+
+    private static bool InRange(double value, AxisRange range) => value >= range.Min && value <= range.Max;
+
+    private static bool ClipAxis(ref double a, ref double aOther, ref double b, ref double bOther, AxisRange range)
+    {
+        if (a < range.Min && b < range.Min || a > range.Max && b > range.Max) return false;
+        if (InRange(a, range) && InRange(b, range)) return true;
+        double start = a, end = b, first = aOther, second = bOther;
+        if (!InRange(a, range)) { a = Math.Clamp(a, range.Min, range.Max); aOther = Interpolate(a); }
+        if (!InRange(b, range)) { b = Math.Clamp(b, range.Min, range.Max); bOther = Interpolate(b); }
+        return true;
+        double Interpolate(double value)
+        {
+            double span = end - start;
+            double f = double.IsFinite(span) ? (value - start) / span : (value / 2 - start / 2) / (end / 2 - start / 2);
+            return double.Lerp(first, second, f);
+        }
+    }
+}

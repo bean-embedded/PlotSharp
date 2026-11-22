@@ -2,6 +2,7 @@
   <PropertyGroup><OutputType>Exe</OutputType><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../samples/PlotSharp.Demo/PlotSharp.Demo.csproj" />
+    <ProjectReference Include="../../samples/PlotSharp.SerialMonitor/PlotSharp.SerialMonitor.csproj" />
     <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Headless.XUnit" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />

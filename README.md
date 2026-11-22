@@ -1,6 +1,36 @@
 # PlotSharp
 
-面向等间隔采样信号的 C# / Avalonia 波形控件。**当前支持四路同步显示与捕获**：一张图上叠加四路波形，从任一路触发，同时冻结四路，放大后用同一个游标读取同一采样时刻的值。原单通道 API 保持可用。它不是设备驱动。
+面向 .NET 11 / Avalonia 的曲线库。`PlotView` 支持单 Y 轴多条有序 XY 折线，每条曲线可以有自己的 X、点数和间隔。`WaveformView` 用于等间隔采样、多路同步捕获和示波器回看。
+
+## 模拟串口监视器
+
+```sh
+dotnet run --project samples/PlotSharp.SerialMonitor -c Release
+```
+
+打开窗口即连接内置模拟设备。三路信号分别按 100、50、25 Hz 生成 ASCII 行（通道号、相对秒、电压），经过分块和解帧后显示在同一坐标系上。底部显示收到的字节数、有效帧数和最后一帧。本例在 UI 定时器上每 100 ms 推进一次模拟设备时间，每路最多保留 600 点，以静态快照刷新视图。
+
+点「暂停画面」后波形固定，RX 继续增长。滚轮或拖动进入回看，点「恢复跟随」返回最新六秒。断开后保留当前画面，重连从零开始新会话。勾选通道控制显隐，指针读数使用各路最近样本的实际 X 和 Y。
+
+在自己的 Avalonia 窗口中加载静态历史曲线：
+
+```csharp
+using PlotSharp.Avalonia;
+using PlotSharp.Core;
+
+var curve = new StaticXySource(x: [0, 0.4, 2.0], y: [1, 1.8, 1.3]);
+var plot = new PlotView();
+plot.XAxis.Title = "位置 (mm)";
+plot.YAxis.Title = "力 (N)";
+plot.Series.Add(new LineSeries(curve) { Name = "行程" });
+plot.FitToData();
+// 将 plot 放入窗口。原始点查询可在任意线程执行。
+if (curve.TryGetNearestSample(0.5, out var sample)) Console.WriteLine(sample);
+```
+
+构造时复制输入数组，X 有限且非递减；重复 X 按原始顺序连线，精确命中取末点。非有限 Y 或 `XySample.BreakBefore` 形成缺口。可将 `PlotView.Series` 绑定到 `ObservableCollection<LineSeries>`，使用 `SetXRange` 和 `ViewRangeChanged` 联动多张图。
+
+## 示波器示例
 
 ![四通道同步捕获：黄色尖峰、青色方波、紫色正弦和蓝色脉冲/已知缺口](docs/images/capture.png)
 

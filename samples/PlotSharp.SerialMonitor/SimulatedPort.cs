@@ -1,0 +1,75 @@
+using System.Globalization;
+using System.Text;
+using PlotSharp.Core;
+
+namespace PlotSharp.SerialMonitor;
+
+/// <summary>模拟设备的 ASCII 行为 channel,time,value。生成端和解帧端只通过字节块交换数据。</summary>
+internal sealed class SimulatedPort
+{
+    internal const int ChannelCount = 3;
+    private const int Capacity = 600;
+    private readonly Queue<XySample>[] _history = [new(), new(), new()];
+    private readonly StringBuilder _pending = new();
+    private long _tick;
+    private bool _discardLine;
+    public long Bytes { get; private set; }
+    public long Frames { get; private set; }
+    public string LastLine { get; private set; } = "";
+    public double Time => _tick / 100d;
+
+    public void Advance()
+    {
+        // 每次推进 100 ms 设备时间，三路分别以 100、50、25 Hz 发帧。
+        var packet = new StringBuilder();
+        for (int n = 0; n < 10; n++, _tick++)
+        {
+            double t = Time;
+            Emit(0, 1.8 + .75 * Math.Sin(t * 2.1));
+            if (_tick % 2 == 0) Emit(1, 1.15 + .35 * Math.Cos(t * 3.5));
+            if (_tick % 4 == 0) Emit(2, _tick % 160 < 40 ? .7 : .2);
+            void Emit(int channel, double value) => packet.Append(CultureInfo.InvariantCulture, $"{channel + 1},{t:F2},{value:F3}\n");
+        }
+        var bytes = Encoding.ASCII.GetBytes(packet.ToString());
+        // 切分与帧边界无关，一块可能含半帧或多帧。
+        for (int i = 0; i < bytes.Length; i += 23) Receive(bytes.AsSpan(i, Math.Min(23, bytes.Length - i)));
+    }
+
+    internal void Receive(ReadOnlySpan<byte> bytes)
+    {
+        Bytes += bytes.Length;
+        foreach (byte value in bytes)
+        {
+            if (value == '\n')
+            {
+                if (!_discardLine) Decode(_pending.ToString());
+                _pending.Clear();
+                _discardLine = false;
+            }
+            else if (!_discardLine)
+            {
+                if (_pending.Length == 96) _discardLine = true;
+                else _pending.Append((char)value);
+            }
+        }
+    }
+
+    private void Decode(string line)
+    {
+        var fields = line.Split(',');
+        var culture = CultureInfo.InvariantCulture;
+        if (fields.Length != 3 || !int.TryParse(fields[0], NumberStyles.None, culture, out int id) || id is < 1 or > ChannelCount ||
+            !double.TryParse(fields[1], NumberStyles.Float, culture, out double x) || !double.IsFinite(x) ||
+            !double.TryParse(fields[2], NumberStyles.Float, culture, out double y) || !double.IsFinite(y)) return;
+        var history = _history[id - 1];
+        if (x < _lastX[id - 1]) return;
+        _lastX[id - 1] = x;
+        history.Enqueue(new(x, y));
+        if (history.Count > Capacity) history.Dequeue();
+        LastLine = line;
+        Frames++;
+    }
+
+    private readonly double[] _lastX = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
+    public StaticXySource Snapshot(int channel) => new(_history[channel].ToArray());
+}
