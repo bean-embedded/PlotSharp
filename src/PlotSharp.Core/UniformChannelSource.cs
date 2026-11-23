@@ -33,7 +33,9 @@ public sealed class UniformChannelSource : XySource, ILiveXySource
         return new(group, channel, xAtIndexZero);
     }
 
-    private double X(long index) => _origin + index / Group.SampleRate;
+    internal double Origin => _origin;
+    internal SampleStore Store => _store;
+    internal double X(long index) => _origin + index / Group.SampleRate;
     bool ILiveXySource.IsLive => Group is IWaveformUpdateSource;
     event Action? ILiveXySource.Updated
     {

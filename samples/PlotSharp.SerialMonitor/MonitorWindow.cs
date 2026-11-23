@@ -10,7 +10,7 @@ namespace PlotSharp.SerialMonitor;
 
 internal sealed partial class MonitorWindow : Window
 {
-    private readonly PlotView _plot = new() { IsSampleCursorEnabled = true };
+    private readonly PlotView _plot = new() { IsSampleCursorEnabled = true, UseWindowsPresentation = true, IsXRangeSelectionEnabled = true };
     private readonly Button _connect = new() { Name = "Connect" };
     private readonly Button _pause = new() { Name = "Pause" };
     private readonly TextBlock _state = new();
@@ -42,6 +42,15 @@ internal sealed partial class MonitorWindow : Window
         commands.Children.Add(_pause);
         var fit = new Button { Content = "全览" };
         commands.Children.Add(fit);
+        var cursors = new Button { Content = "A/B 游标" };
+        cursors.Click += (_, _) =>
+        {
+            if (_plot.SelectedXRange != null) { _plot.SelectedXRange = null; return; }
+            _plot.PauseFollowing();
+            var x = _plot.ViewRange.X;
+            _plot.SelectedXRange = new(double.Lerp(x.Min, x.Max, .25), double.Lerp(x.Min, x.Max, .75));
+        };
+        commands.Children.Add(cursors);
         _connect.Click += (_, _) => { if (_stop != null) Disconnect(); else Connect(); };
         _pause.Click += (_, _) => { if (_plot.IsFollowing) _plot.PauseFollowing(); else _plot.FollowLatest(6); };
         fit.Click += (_, _) => _plot.FitToData();

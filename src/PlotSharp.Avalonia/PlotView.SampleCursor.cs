@@ -41,6 +41,7 @@ public sealed partial class PlotView
         {
             _cursorOverlay = null;
             VisualChildren.Remove(old);
+            _surface?.Request();
             SetAndRaise(SampleCursorProperty, ref _sampleCursor, null);
         }
     }
@@ -125,15 +126,26 @@ public sealed partial class PlotView
             _activePointer = null;
             _pointer = null;
             if (owner._sampleCursor == null) return;
+            owner._surface?.Request();
             owner.SetAndRaise(SampleCursorProperty, ref owner._sampleCursor, null);
             InvalidateVisual();
         }
 
         internal void RequestRead()
         {
+            if (owner._surface != null)
+            {
+                if (_pointer.HasValue) owner._surface.RequestPointer(owner.IsFollowing && owner._streams.Length != 0);
+                return;
+            }
             if (_queued || !_pointer.HasValue || TopLevel.GetTopLevel(owner) is not { } root) return;
             _queued = true;
             root.RequestAnimationFrame(Read);
+        }
+
+        internal void ReadCurrent()
+        {
+            if (_pointer is { } point) owner.UpdateSampleCursor(point);
         }
 
         private void Read(TimeSpan elapsed)

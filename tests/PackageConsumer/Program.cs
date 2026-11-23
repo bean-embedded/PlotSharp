@@ -81,7 +81,7 @@ finally { replay.Close(); }
 
 static Window Open(XySource source)
 {
-    var plot = new PlotView();
+    var plot = new PlotView { UseWindowsPresentation = true };
     plot.Series.Add(new(source) { Name = "进程工作集" });
     plot.XAxis.Title = "经过时间 (s)";
     plot.YAxis.Title = "工作集 (MiB)";

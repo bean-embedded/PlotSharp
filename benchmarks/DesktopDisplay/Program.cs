@@ -18,8 +18,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] != "--fullscreen-host") ||
-            !int.TryParse(args[0], out int seconds) || seconds is < 2 or > 60)
+        if (args is not ["--lifecycle"] && (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] != "--fullscreen-host") ||
+            !int.TryParse(args[0], out int seconds) || seconds is < 2 or > 60))
             throw new ArgumentException("Usage: <seconds 2..60> <new report directory> [--fullscreen-host]");
         var platform = new Win32PlatformOptions();
         platform.CompositionMode = [Win32CompositionMode.LowLatencyDxgiSwapChain, .. platform.CompositionMode];
@@ -36,17 +36,23 @@ public sealed class DisplayApp : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var args = desktop.Args!;
+            bool lifecycle = args is ["--lifecycle"];
             string scenario = Environment.GetEnvironmentVariable("PLOTSHARP_PLOT_TRIAL") ?? "standard";
-            if (scenario is not ("standard" or "idle" or "sweep") || (scenario != "standard" && args.Length == 3))
+            if (scenario is not ("standard" or "idle" or "sweep" or "product") || (scenario != "standard" && args.Length == 3))
                 throw new ArgumentException("Expected standard, or a windowed idle/sweep cache trial");
-            bool cached = scenario != "standard";
-            var plot = new PlotView { ShowGrid = cached, IsHitTestVisible = cached, IsSampleCursorEnabled = cached };
+            bool cached = scenario is "idle" or "sweep";
+            var plot = new PlotView { ShowGrid = scenario != "standard", IsHitTestVisible = lifecycle || scenario != "standard", IsSampleCursorEnabled = scenario != "standard", UseWindowsPresentation = scenario == "product" };
             var window = new Window { Title = "PlotSharp · 桌面呈现验收", Content = plot, CanResize = false, Topmost = true,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen, Width = 1000, Height = 700 };
             bool fullscreenHost = args.Length == 3;
             window.Opened += async (_, _) =>
             {
-                try { await Measure(window, plot, int.Parse(args[0]), args[1], fullscreenHost, scenario); desktop.Shutdown(); }
+                try
+                {
+                    if (lifecycle) await WindowsLifecycle.Run(window, plot);
+                    else await Measure(window, plot, int.Parse(args[0]), args[1], fullscreenHost, scenario);
+                    desktop.Shutdown();
+                }
                 catch (Exception ex) { Console.Error.WriteLine(ex); desktop.Shutdown(1); }
             };
             desktop.MainWindow = window;
@@ -76,7 +82,7 @@ public sealed class DisplayApp : Application
                 i += count;
             }
         });
-        bool cached = scenario != "standard";
+        bool cached = scenario is "idle" or "sweep";
         using var layer = cached ? new CachedPlotLayer(plot, group, scale) : null;
         if (layer != null)
         {
@@ -105,9 +111,10 @@ public sealed class DisplayApp : Application
         await Task.Delay(300);
         int width = (int)Math.Round((plot.Bounds.Width - 90) * scale), height = (int)Math.Round((plot.Bounds.Height - 78) * scale);
         if (width != 1920 || height != 1080) throw new InvalidOperationException($"Observed plot {width} x {height}");
-        PixelPoint ProbePixel(double y) => plot.PointToScreen(new(68 + (plot.Bounds.Width - 90) * (cached ? 1 : .5) - (cached ? 2 / scale : 0), 26 + (5-y)/7*(plot.Bounds.Height-78)));
+        PixelPoint ProbePixel(double y) => plot.PointToScreen(new(68 + (plot.Bounds.Width - 90) * (cached ? 1 : scenario == "product" ? .96 : .5) - (cached ? 2 / scale : 0), 26 + (5-y)/7*(plot.Bounds.Height-78)));
         var firstPixel = ProbePixel(0); var secondPixel = ProbePixel(1);
-        var pointer = cached ? new PlotPointerTrial(window, plot) : null;
+        if (scenario == "product" && !plot.IsWindowsPresentationActive) throw new InvalidOperationException("Windows presentation did not start");
+        var pointer = scenario != "standard" ? new PlotPointerTrial(window, plot) : null;
         Directory.CreateDirectory(directory);
         void Save(string name, object value)
         {
@@ -149,7 +156,7 @@ public sealed class DisplayApp : Application
         int warmup = hz * 2, frames = seconds * hz;
         long[] ready = new long[1 + warmup + frames];
         using var stopSweep = new CancellationTokenSource();
-        var sweep = scenario == "sweep" ? Task.Run(() => pointer!.Sweep(stopSweep.Token)) : Task.FromResult(0);
+        var sweep = scenario is "sweep" or "product" ? Task.Run(() => pointer!.Sweep(stopSweep.Token)) : Task.FromResult(0);
         try
         {
             await Task.Run(() =>
@@ -172,6 +179,12 @@ public sealed class DisplayApp : Application
         finally { stopSweep.Cancel(); }
         int sent = await sweep;
         await Task.Delay(350);
+        if (scenario == "product")
+        {
+            if (!plot.IsWindowsPresentationActive || pointer!.Readouts.Count < seconds || group.Available.Count != capacity ||
+                group.Available.End != capacity + (long)(frames + warmup) * rate / hz) throw new InvalidOperationException("Incomplete product sweep");
+            Save("product.json", new { sent, readouts = pointer.Readouts.Count, active = plot.IsWindowsPresentationActive, accepted = group.Available.End });
+        }
         if (layer != null && pointer != null)
         {
             long first = ready[warmup + 1], last = ready[^1];
@@ -189,7 +202,7 @@ public sealed class DisplayApp : Application
                 retainedPerChannel = group.Available.Count, plot.ShowGrid, plot.IsSampleCursorEnabled, hostMarkers = 2 });
             plot.TrialSeriesLayer = null;
         }
-        Save("batches.json", new { warmup, frames, width, height, rate, hz, channels, capacity, envelope, fullscreenHost, transport = cached ? "plot-columns-full" : "standard", frequency = Stopwatch.Frequency, ready,
+        Save("batches.json", new { warmup, frames, width, height, rate, hz, channels, capacity, envelope, fullscreenHost, transport = cached ? "plot-columns-full" : scenario == "product" ? "plot-windows" : "standard", frequency = Stopwatch.Frequency, ready,
             render = timings.Select(t => new { qpc = t.Qpc, ms = t.Ms }).ToArray() });
     }
 }

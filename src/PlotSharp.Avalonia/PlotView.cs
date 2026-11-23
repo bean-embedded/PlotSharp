@@ -38,7 +38,7 @@ public sealed partial class PlotView : Control
     public PlotView()
     {
         ClipToBounds = true;
-        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+        ActualThemeVariantChanged += (_, _) => RequestPlotFrame();
         XAxis.PropertyChanged += OnAppearanceChanged;
         YAxis.PropertyChanged += OnAppearanceChanged;
     }
@@ -48,11 +48,13 @@ public sealed partial class PlotView : Control
     {
         base.OnAttachedToVisualTree(e);
         Observe(Series);
+        ConfigurePresentation(TopLevel.GetTopLevel(this));
         BindSampleCursor(IsSampleCursorEnabled);
     }
     /// <inheritdoc/>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        RemoveSurface();
         BindSampleCursor(false);
         Observe(null);
         _drag?.Capture(null);
@@ -64,11 +66,14 @@ public sealed partial class PlotView : Control
         base.OnPropertyChanged(change);
         if (change.Property == SeriesProperty && _collection != null) Observe(Series);
         if (change.Property == IsSampleCursorEnabledProperty) BindSampleCursor(IsSampleCursorEnabled && _collection != null);
-        if (change.Property == ShowGridProperty) InvalidateVisual();
+        if (change.Property == UseWindowsPresentationProperty && _collection != null) ConfigurePresentation(TopLevel.GetTopLevel(this));
+        if (change.Property == IsVisibleProperty && IsVisible) RequestPlotFrame();
+        if (change.Property == ShowGridProperty) RequestPlotFrame();
         if (change.Property == SelectedXRangeProperty) RefreshSelectionBand();
         if (change.Property == IsXRangeSelectionEnabledProperty && !IsXRangeSelectionEnabled) CancelSelection();
         if (change.Property == BoundsProperty && change.OldValue is Rect old && old.Size != Bounds.Size)
         {
+            RequestPlotFrame();
             CancelSelection();
             _cursorOverlay?.RequestRead();
         }
@@ -91,13 +96,13 @@ public sealed partial class PlotView : Control
                 if (_observed.Add(item)) item.PropertyChanged += OnAppearanceChanged;
         RebindStreams();
         _cursorOverlay?.RequestRead();
-        InvalidateVisual();
+        RequestPlotFrame();
     }
     private void OnAppearanceChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == LineSeries.SourceProperty || e.Property == LineSeries.IsVisibleProperty) RebindStreams();
         _cursorOverlay?.RequestRead();
-        InvalidateVisual();
+        RequestPlotFrame();
     }
 
     /// <summary>在 UI 线程同时设置横纵轴范围。</summary>
@@ -114,7 +119,7 @@ public sealed partial class PlotView : Control
         ViewRange = next;
         _cursorOverlay?.RequestRead();
         _selectionBand?.InvalidateVisual();
-        InvalidateVisual();
+        RequestPlotFrame();
         ViewRangeChanged?.Invoke(this, new(previous, next, reason));
     }
 
@@ -177,9 +182,12 @@ public sealed partial class PlotView : Control
         _initial = ViewRange;
         _drag = e.Pointer;
         _drag.Capture(this);
-        if (IsXRangeSelectionEnabled && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        double opposite = 0;
+        bool newRange = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (IsXRangeSelectionEnabled && (newRange || TryPickEdge(_origin, out opposite)))
         {
             PauseFollowing();
+            _fixedEdge = newRange ? null : opposite;
             _selecting = true;
             EnsureSelectionBand().Focus();
         }
@@ -229,6 +237,7 @@ public sealed partial class PlotView : Control
         if (_drag != e.Pointer) return;
         _drag = null;
         if (!_selecting) return;
+        _fixedEdge = null;
         _selecting = false;
         _selectionPreview = null;
         RefreshSelectionBand();

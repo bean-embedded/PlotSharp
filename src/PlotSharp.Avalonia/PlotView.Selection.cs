@@ -30,7 +30,21 @@ public sealed partial class PlotView
     /// <summary>用户完成一次有效拖选时触发，可用于联动另一张图。程序设置高亮区间不会触发此事件。</summary>
     public event EventHandler<XRangeSelectedEventArgs>? XRangeSelected;
 
+    // 拖动已选区间的边线时固定另一端。以业务坐标保存，使不同 DPI 上的命中宽度一致。
+    private double? _fixedEdge;
     private bool _selecting;
+
+    private bool TryPickEdge(Point point, out double opposite)
+    {
+        opposite = default;
+        if (SelectedXRange is not { } range) return false;
+        double Distance(double value) => value < ViewRange.X.Min || value > ViewRange.X.Max ? double.PositiveInfinity :
+            Math.Abs(point.X - (Area.X + (value - ViewRange.X.Min) / ViewRange.X.Span * Area.Width));
+        double a = Distance(range.Min), b = Distance(range.Max);
+        if (Math.Min(a, b) > 5) return false;
+        opposite = a <= b ? range.Max : range.Min;
+        return true;
+    }
     private AxisRange? _selectionPreview;
     private SelectionBand? _selectionBand;
 
@@ -40,7 +54,8 @@ public sealed partial class PlotView
         double end = Math.Clamp(pointerX, area.X, area.Right);
         if (area.Width <= 0 || Math.Abs(end - _origin.X) < 3) return null;
         double X(double local) => double.Lerp(_initial.X.Min, _initial.X.Max, (local - area.X) / area.Width);
-        double min = X(Math.Min(end, _origin.X)), max = X(Math.Max(end, _origin.X));
+        double anchor = _fixedEdge ?? X(_origin.X), moved = X(end);
+        double min = Math.Min(anchor, moved), max = Math.Max(anchor, moved);
         return AxisRange.IsValid(min, max) ? new(min, max) : null;
     }
 
@@ -69,6 +84,7 @@ public sealed partial class PlotView
     private void RefreshSelectionBand()
     {
         if (SelectedXRange.HasValue) EnsureSelectionBand();
+        if (_surface != null) RequestPlotFrame();
         _selectionBand?.InvalidateVisual();
     }
 
@@ -81,6 +97,11 @@ public sealed partial class PlotView
         public override void Render(DrawingContext context)
         {
             base.Render(context);
+            DrawBand(context);
+        }
+
+        internal void DrawBand(DrawingContext context)
+        {
             var selection = owner._selectionPreview ?? owner.SelectedXRange;
             if (selection is not { } range) return;
             var x = owner.ViewRange.X;
@@ -91,8 +112,16 @@ public sealed partial class PlotView
             double a = Pixel(left), b = Pixel(right);
             using var clip = context.PushClip(area);
             context.FillRectangle(Fill, new Rect(a, area.Y, b - a, area.Height));
-            if (range.Min >= x.Min) context.DrawLine(Edge, new(a, area.Y), new(a, area.Bottom));
-            if (range.Max <= x.Max) context.DrawLine(Edge, new(b, area.Y), new(b, area.Bottom));
+            if (range.Min >= x.Min) DrawEdge(a, "A");
+            if (range.Max <= x.Max) DrawEdge(b, "B");
+            void DrawEdge(double pixel, string name)
+            {
+                context.DrawLine(Edge, new(pixel, area.Y), new(pixel, area.Bottom));
+                if (!owner.IsXRangeSelectionEnabled) return;
+                var label = new FormattedText(name, System.Globalization.CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.CornflowerBlue);
+                context.DrawText(label, new(Math.Min(pixel + 3, area.Right - label.Width), area.Y + 2));
+            }
         }
     }
 }

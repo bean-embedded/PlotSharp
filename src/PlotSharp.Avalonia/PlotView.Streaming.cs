@@ -51,8 +51,8 @@ public sealed partial class PlotView
 
     private void RequestStreamRedraw()
     {
-        UpdateFollow();
-        InvalidateVisual();
+        if (_surface is { } surface) surface.RequestBatch();
+        else { UpdateFollow(); InvalidateVisual(); }
     }
 
     private AxisRange? LatestRange(ReadOnlySpan<ILiveXySource> streams)

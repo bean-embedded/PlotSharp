@@ -156,3 +156,8 @@ static readonly PlotSharp.Avalonia.WaveformView.SourceProperty -> Avalonia.Style
 ~override PlotSharp.Avalonia.ChannelScale.ToString() -> string
 ~override PlotSharp.Avalonia.SeriesCursorReading.Equals(object obj) -> bool
 ~override PlotSharp.Avalonia.SeriesCursorReading.ToString() -> string
+PlotSharp.Avalonia.PlotView.IsWindowsPresentationActive.get -> bool
+PlotSharp.Avalonia.PlotView.UseWindowsPresentation.get -> bool
+PlotSharp.Avalonia.PlotView.UseWindowsPresentation.set -> void
+static readonly PlotSharp.Avalonia.PlotView.IsWindowsPresentationActiveProperty -> Avalonia.DirectProperty<PlotSharp.Avalonia.PlotView!, bool>!
+static readonly PlotSharp.Avalonia.PlotView.UseWindowsPresentationProperty -> Avalonia.StyledProperty<bool>!

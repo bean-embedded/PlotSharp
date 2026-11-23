@@ -23,9 +23,14 @@ public sealed partial class PlotView
     /// <inheritdoc/>
     public override void Render(DrawingContext context)
     {
-        long begin = RecordTime.Enabled ? Stopwatch.GetTimestamp() : 0;
         base.Render(context);
-        BeginStreamRender();
+        if (_surface == null) BeginStreamRender();
+        DrawPlot(context);
+    }
+
+    private void DrawPlot(DrawingContext context)
+    {
+        long begin = RecordTime.Enabled ? Stopwatch.GetTimestamp() : 0;
         bool dark = ActualThemeVariant == ThemeVariant.Dark;
         var text = dark ? Brushes.LightGray : Brushes.DimGray;
         var grid = new Pen(dark ? Brushes.DarkSlateGray : Brushes.Gainsboro, 1);
@@ -43,11 +48,29 @@ public sealed partial class PlotView
     {
         var palette = dark ? DarkPalette : LightPalette;
         int columns = Math.Max(1, (int)Math.Ceiling(area.Width * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1)));
-        ProjectUniformGroups(ViewRange.X, columns);
+        bool rolling = _surface != null;
+        if (rolling)
+        {
+            foreach (var line in Series)
+                if (line.IsVisible && line.Source is UniformChannelSource source && line.UsePeakEnvelope &&
+                    (line.Stroke ?? palette[0]) is ISolidColorBrush { Color.A: 255, Opacity: 1 } && !_rolling.ContainsKey(source))
+                    _rolling.Add(source, new());
+            // 同一源也可以同时以折线或不同透明度显示，此时保留逐段投影。
+            foreach (var line in Series)
+                if (line.IsVisible && line.Source is UniformChannelSource source &&
+                    (!line.UsePeakEnvelope || (line.Stroke ?? palette[0]) is not ISolidColorBrush { Color.A: 255, Opacity: 1 })) _rolling.Remove(source);
+        }
+        ProjectUniformGroups(ViewRange.X, columns, rolling);
         for (int i = 0; i < Series.Count; i++)
         {
             var line = Series[i];
             if (!line.IsVisible || line.Source == null) continue;
+            var pen = new Pen(line.Stroke ?? palette[i % palette.Length], line.StrokeThickness);
+            if (rolling && line.Source is UniformChannelSource dense && _rolling.TryGetValue(dense, out var cache) && cache.Ready)
+            {
+                cache.Draw(context, area, ViewRange, dense, pen, TopLevel.GetTopLevel(this)!.RenderScaling);
+                continue;
+            }
             IReadOnlyList<XySample> points;
             if (line.Source is UniformChannelSource uniform) points = UniformTrace(uniform);
             else
@@ -55,7 +78,6 @@ public sealed partial class PlotView
                 line.Source.Project(ViewRange.X, columns, _trace);
                 points = _trace;
             }
-            var pen = new Pen(line.Stroke ?? palette[i % palette.Length], line.StrokeThickness);
             if (line.UsePeakEnvelope && points.Count > columns && pen.Brush is ISolidColorBrush { Color.A: 255, Opacity: 1 })
                 DrawPeakEnvelope(context, area, columns, pen, points);
             else

@@ -6,6 +6,18 @@
 
 `0.1.0` 定版的公共声明分别收录在 [Core 清单](../src/PlotSharp.Core/PublicAPI.Shipped.txt) 与 [Avalonia 清单](../src/PlotSharp.Avalonia/PublicAPI.Shipped.txt)。清单覆盖类型、成员、参数、返回类型与可空标注。补丁版本保留这些签名以及下文的采样顺序、批次所有权、区间与线程约定。新声明进入各项目的 `PublicAPI.Unshipped.txt`，发版时更新已发布清单。变更已有契约需要单独说明版本和迁移方式。CI 编译两个库时校验清单，并从刚打的 NuGet 包还原独立窗口程序、录制数据再回放。
 
+## Windows x64 低延迟呈现
+
+```csharp
+var plot = new PlotView { UseWindowsPresentation = true, IsSampleCursorEnabled = true };
+plot.Series.Add(new LineSeries(UniformChannelSource.FromChannel(group, 0)) { UsePeakEnvelope = true });
+plot.FollowLatest(10);
+```
+
+`group` 是上位机持有的同步采样组。主窗口显示首帧后，`IsWindowsPresentationActive` 可供界面显示实际状态。勾选此选项的图采用独立的矩形子窗口，坐标轴、读数线和选区随曲线一起提交。需要在图上叠放其他 Avalonia 控件、使用非矩形裁剪或旋转时，保留默认合成模式。缺少受支持的窗口、设备或本机运行库时自动回退。Windows x64 原生库随包分发，源码构建使用 x64 MinGW-w64 或 Visual Studio C++ 和 CMake。
+
+串口监视器的「A/B 游标」在当前窗口放置两条可拖动的边线，并暂停跟随以方便读数。开启 `IsXRangeSelectionEnabled` 的上位机也可以用 Shift 加左键划定 `SelectedXRange`，拖动任一边线调整区间。
+
 ## 三种数据来源
 
 | 数据来源 | 创建与写入 | 原始读数与所有权 |

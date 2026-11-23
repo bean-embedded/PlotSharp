@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.15)
+project(PlotSharpWindows LANGUAGES CXX)
+add_library(PlotSharp.Windows SHARED presenter.cpp)
+set_property(TARGET PlotSharp.Windows PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+target_link_libraries(PlotSharp.Windows PRIVATE d3d11 dxgi dxguid comctl32)

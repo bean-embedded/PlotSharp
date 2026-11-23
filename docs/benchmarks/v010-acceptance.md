@@ -2,7 +2,29 @@
 
 测量对象是 .NET 11 的 `PlotView`。四路共享采样时钟，每路每秒写入 100 万个 `float`，保留并显示最近 10 秒。每条曲线开启 `UsePeakEnvelope`。独立包宿主使用公开接口还原依赖、录制工作集、重开并核对原始读数。[接入与包验证](../integration.md)
 
-## 开发机观测
+## Windows x64 安装包验收
+
+2026-11-23，在同一开发机通过两个 `0.1.0` NuGet 包还原独立窗口宿主，打开 `UseWindowsPresentation`。四路各 1 MSa/s，保留十秒，每轮在普通窗口内连续 60 秒扫动读数线。主屏 60 Hz、150% 缩放，绘图区 1920 × 1080 物理像素，使用集成显卡首选项。采集从 `AppendInterleaved` 前计时，ETW 计数实际刷新，桌面复制读取两路曲线上的互补色批号。
+
+| 指标 | 门槛 | 第一次 | 第二次 |
+| --- | --- | --- | --- |
+| UI 记录 P95 | ≤12 ms | 1.00 ms | 1.06 ms |
+| 可见延迟 P95 上界 | ≤50 ms | 26.33 ms | 33.19 ms |
+| 漏刷新 | <1% | 12 / 3598（0.33%） | 10 / 3598（0.28%） |
+| 直接读到的不同批号 | ≥95% | 3589 / 3600 | 3570 / 3600 |
+
+两轮各接收每路 7200 万个样本（含预填与预热），保留 1000 万个。单独的实窗测试使用系统鼠标，完成十轮挂载、调整尺寸、通道显隐、读数、A/B 拖动、平移、滚轮缩放和卸载。下文的八小时报告覆盖采集和离屏绘制。[两个包测试轮次的原始数据](v010-windows-package-runs.zip)
+
+在交互式开发机上从包复测，先构建 Release，然后执行以下命令。`$hostExe` 取包验证脚本输出的独立窗口路径，`$observer` 和 `$presentMon` 分别为桌面复制观察器和 PresentMon 2.6.0。
+
+```powershell
+./tests/PackageConsumer/Verify.ps1 -WindowsDesktop
+$env:PLOTSHARP_PLOT_TRIAL = 'product'
+python benchmarks/DesktopDisplay/run.py $hostExe $observer artifacts/package-window-run --observer-method dxgi-duplication --low-power-gpu --panel-hz 60 --seconds 60 --presentmon $presentMon
+python benchmarks/DesktopDisplay/analyze.py artifacts/package-window-run
+```
+
+## 默认合成路径与采集长稳基线
 
 Windows x64 build 26200，Ryzen 7 5800H，.NET SDK 11.0.100，Avalonia 12.1.4，Release。主屏 2560 × 1600，缩放 150%，绘图区实测 1920 × 1080 物理像素。窗口优先选用 `LowLatencyDxgiSwapChain`。
 

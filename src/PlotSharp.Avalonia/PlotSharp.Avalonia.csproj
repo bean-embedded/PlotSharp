@@ -4,6 +4,20 @@
     <InternalsVisibleTo Include="PlotSharp.DesktopDisplay" />
     <InternalsVisibleTo Include="PlotSharp.WaitablePresent" />
     <ProjectReference Include="../PlotSharp.Core/PlotSharp.Core.csproj" />
+    <PackageReference Include="Avalonia.Angle.Windows.Natives" Version="2.1.27548.20260419" />
+    <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
   </ItemGroup>
+  <PropertyGroup>
+    <PresenterDll>$(BaseIntermediateOutputPath)native/$(Configuration)/PlotSharp.Windows.dll</PresenterDll>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <None Include="$(PresenterDll)" Link="PlotSharp.Windows.dll" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/win-x64/native/" />
+  </ItemGroup>
+  <Target Name="BuildWindowsPresenter" BeforeTargets="PrepareForBuild" Condition="'$(OS)' == 'Windows_NT'" Inputs="Windows/presenter.cpp;Windows/Build.ps1;Windows/CMakeLists.txt" Outputs="$(PresenterDll)">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File Windows/Build.ps1 -OutputFile &quot;$(PresenterDll)&quot;" />
+  </Target>
+  <Target Name="RequireWindowsPack" BeforeTargets="GenerateNuspec" Condition="'$(OS)' != 'Windows_NT'">
+    <Error Text="Pack PlotSharp.Avalonia on Windows to include the win-x64 native presenter." />
+  </Target>
 </Project>

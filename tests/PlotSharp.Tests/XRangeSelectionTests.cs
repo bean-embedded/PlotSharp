@@ -16,6 +16,32 @@ namespace PlotSharp.Tests;
 public sealed class XRangeSelectionTests
 {
     [AvaloniaFact]
+    public void DragEachEdgeKeepsOppositeCoordinateInHeadlessFallback()
+    {
+        var plot = new PlotView { UseWindowsPresentation = true, IsXRangeSelectionEnabled = true, SelectedXRange = new(2, 8) };
+        plot.SetXRange(new(0, 10));
+        var window = new Window { Content = plot, Width = 590, Height = 300 };
+        try
+        {
+            window.Show();
+            using var rendered = window.CaptureRenderedFrame();
+            Assert.False(plot.IsWindowsPresentationActive);
+            void Drag(int x, int end)
+            {
+                window.MouseDown(new(x, 100), MouseButton.Left);
+                window.MouseMove(new(end, 100), RawInputModifiers.LeftMouseButton);
+                window.MouseUp(new(end, 100), MouseButton.Left);
+            }
+            Drag(168, 218);
+            Assert.Equal(new(3, 8), plot.SelectedXRange);
+            Drag(468, 418);
+            Assert.Equal(new(3, 7), plot.SelectedXRange);
+            Assert.Equal(new(0, 10), plot.ViewRange.X);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void ReverseDragClampsAndCommitsOnceWhilePreviewOnlyChangesOverlay()
     {
         var plot = new PlotView { IsXRangeSelectionEnabled = true, ShowGrid = false };

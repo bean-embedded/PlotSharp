@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/PlotSharp.Avalonia/PlotSharp.Avalonia.csproj" />
+    <PackageReference Include="PlotSharp.Avalonia" Version="[0.1.0]" Condition="'$(UsePlotSharpPackages)' == 'true'" />
+    <ProjectReference Condition="'$(UsePlotSharpPackages)' != 'true'" Include="../../src/PlotSharp.Avalonia/PlotSharp.Avalonia.csproj" />
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
   </ItemGroup>
