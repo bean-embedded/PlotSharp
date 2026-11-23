@@ -1,6 +1,6 @@
 import unittest
 
-from analyze import acceptance, analyze
+from analyze import acceptance, analyze, decode_recorder_log
 
 
 class DesktopAnalysisTests(unittest.TestCase):
@@ -25,6 +25,12 @@ class DesktopAnalysisTests(unittest.TestCase):
     def test_invalid_colour_after_last_append_before_last_display_is_counted(self):
         rows = [dict(qpc=13001, id=13), dict(qpc=14001, id=-1), dict(qpc=14002, id=14)]
         self.assertEqual(analyze(self.data, rows, 'gdi')['invalidColourReads'], 1)
+
+    def test_redirected_presentmon_log_preserves_stop_and_event_loss_messages(self):
+        text = 'warning: 123 ETW events were lost.\r\nStopped recording.\r\n'
+        for encoding in ('utf-8', 'utf-8-sig', 'utf-16'):
+            with self.subTest(encoding=encoding):
+                self.assertEqual(decode_recorder_log(text.encode(encoding)), text)
 
     def test_formal_acceptance_needs_three_measurements_from_the_same_full_run(self):
         load = dict(width=1920, height=1080, frames=3600, rate=1_000_000, hz=60, channels=4,

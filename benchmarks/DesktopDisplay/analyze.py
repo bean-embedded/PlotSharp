@@ -1,5 +1,6 @@
 """Correlate batch IDs read from the Windows desktop with the producer's QPC clock."""
 import argparse
+import codecs
 import csv
 import json
 import math
@@ -126,6 +127,13 @@ def acceptance(data, result, pos, log):
     return errors
 
 
+def decode_recorder_log(raw):
+    # Windows 重定向的 PresentMon 日志带 UTF-16 BOM，其他运行器写 UTF-8。
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode('utf-16')
+    return raw.decode('utf-8-sig', errors='replace')
+
+
 def report(directory):
     data = json.loads((directory / 'batches.json').read_text())
     pos = json.loads((directory / 'positions.json').read_text())
@@ -135,7 +143,7 @@ def report(directory):
     result['panelHz'] = int(rate_file.read_text()) if rate_file.exists() else None
     if (directory / 'present.csv').is_file():
         result['present'] = present_stats(directory, data, pos['pid'], result['panelHz'])
-    errors = acceptance(data, result, pos, (directory / 'chart.log').read_text(errors='replace'))
+    errors = acceptance(data, result, pos, decode_recorder_log((directory / 'chart.log').read_bytes()))
     return result | {'passed': not errors, 'failures': errors}
 
 
