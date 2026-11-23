@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PlotSharp.Tests" />
     <InternalsVisibleTo Include="PlotSharp.DesktopDisplay" />
+    <InternalsVisibleTo Include="PlotSharp.WaitablePresent" />
     <ProjectReference Include="../PlotSharp.Core/PlotSharp.Core.csproj" />
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
   </ItemGroup>

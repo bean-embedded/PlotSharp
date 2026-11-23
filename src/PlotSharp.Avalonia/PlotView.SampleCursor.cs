@@ -49,14 +49,14 @@ public sealed partial class PlotView
     protected override void OnPointerEntered(PointerEventArgs e)
     {
         base.OnPointerEntered(e);
-        if (_drag == null && e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Track(e.GetPosition(this));
+        if (_drag == null && e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Track(e.Pointer, e.GetPosition(this));
     }
 
     /// <inheritdoc/>
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        if (e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Clear();
+        if (e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Leave(e.Pointer);
     }
 
     private sealed class SampleCursorOverlay(PlotView owner) : Control
@@ -64,19 +64,28 @@ public sealed partial class PlotView
         private static readonly Pen LightLine = new(Brushes.DimGray, 1, DashStyle.Dash);
         private static readonly Pen DarkLine = new(Brushes.Silver, 1, DashStyle.Dash);
         private readonly Dictionary<UniformChannelSource, XyHit> _groupHits = [];
+        private IPointer? _activePointer;
         private Point? _pointer;
         private bool _queued;
 
-        internal void Track(Point point)
+        internal void Track(IPointer pointer, Point point)
         {
-            if (!owner.Area.Contains(point)) { Clear(); return; }
+            if (!owner.Area.Contains(point)) { Leave(pointer); return; }
+            _activePointer = pointer;
             var previous = _pointer;
             _pointer = point;
             if (previous?.X != point.X) RequestRead();
         }
 
+        // 鼠标和笔可以交替悬停。较早指针的退出事件只能清除它自己的位置。
+        internal void Leave(IPointer pointer)
+        {
+            if (_activePointer == pointer) Clear();
+        }
+
         internal void Clear()
         {
+            _activePointer = null;
             _pointer = null;
             if (owner._sampleCursor == null) return;
             owner.SetAndRaise(SampleCursorProperty, ref owner._sampleCursor, null);

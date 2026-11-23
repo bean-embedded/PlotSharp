@@ -83,13 +83,27 @@ def verify(directory):
     sweeping = info['scenario'] == 'sweep'
     if info['scenario'] not in ('idle', 'sweep') or (sweeping and (not reads or max(gaps(moves)) > 1000)) or (not sweeping and moves):
         raise ValueError('Pointer activity differs from the selected workload')
-    return dict(scenario=info['scenario'], earliestPossibleVisibleP95Ms=earliest_display(views, candidates, data),
+    cursor_gap = p95(gaps(reads)) if reads else None
+    failures = list(analysis['failures'])
+    if sweeping and info.get('pointerInput') == 'routed':
+        if info['exits']:
+            raise ValueError('The injected pointer left the plot while sweeping')
+        if cursor_gap is None or cursor_gap > 3 * 1000 / data['hz']:
+            failures.append('Four-channel readout P95 gap exceeds three refresh periods')
+    scene_ages = []
+    next_batch = data['warmup'] + 1
+    for view in views:
+        for batch in range(next_batch, view['id'] + 1):
+            scene_ages.append((view['qpc'] - data['ready'][batch]) * 1000 / data['frequency'])
+        next_batch = max(next_batch, view['id'] + 1)
+    return dict(scenario=info['scenario'], pointerInput=info.get('pointerInput', 'native-message'),
+                readyToSceneP95Ms=p95(scene_ages), earliestPossibleVisibleP95Ms=earliest_display(views, candidates, data),
                 desktopCoveredP95Ms=analysis['readyToCoveredP95Ms'], distinct=analysis['distinctObserved'],
                 covered=data['frames'] - analysis['notCovered'], invalid=analysis['invalidColourReads'],
                 uiP95Ms=analysis['uiRecordP95Ms'], missed=analysis['present']['missedVblanks'], slots=analysis['present']['refreshSlots'],
                 missedPercent=analysis['present']['missedPercent'], modes=analysis['present']['displayedModes'],
-                moves=len(moves), reads=len(reads), readGapP95Ms=p95(gaps(reads)) if reads else None,
-                rebuilt=rebuilt, advanced=len(views)-1, passed=analysis['passed'], failures=analysis['failures'])
+                moves=len(moves), reads=len(reads), readGapP95Ms=cursor_gap,
+                rebuilt=rebuilt, advanced=len(views)-1, passed=not failures, failures=failures)
 
 
 if __name__ == '__main__':

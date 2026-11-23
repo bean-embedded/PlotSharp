@@ -9,6 +9,7 @@ using System.Runtime.Versioning;
 using Avalonia.Themes.Fluent;
 using PlotSharp.Avalonia;
 using PlotSharp.Core;
+using PlotSharp.DesktopDisplay;
 
 namespace PlotSharp.WaitablePresent;
 
@@ -27,7 +28,7 @@ internal static class Program
         string order = Environment.GetEnvironmentVariable("PLOTSHARP_FRAME_ORDER") ?? "wait-first";
         if (order is not ("wait-first" or "snapshot-first")) throw new ArgumentException("Unknown frame order");
         string transport = Environment.GetEnvironmentVariable("PLOTSHARP_FRAME_TRANSPORT") ?? "gpu";
-        if (transport is not ("gpu" or "bitmap" or "columns-full" or "columns-scroll")) throw new ArgumentException("Unknown transport");
+        if (transport is not ("gpu" or "bitmap" or "plot-cache" or "columns-full" or "columns-scroll")) throw new ArgumentException("Unknown transport");
         bool columns = transport.StartsWith("columns-", StringComparison.Ordinal);
         var hwnd = Native.window_open(columns ? ColumnTarget.Width : Width, columns ? ColumnTarget.Height : Height, out var origin);
         if (hwnd == 0) throw new InvalidOperationException("Cannot create the ordinary Win32 window");
@@ -53,16 +54,25 @@ internal static class Program
     {
         // 这一线程独占场景、位图和交换链。窗口消息和采集都有各自的线程。
         var group = new SynchronizedWaveformBuffer(Channels, Capacity, Rate);
+        bool cachedPlot = transport == "plot-cache";
         PlotView? plot = null;
         if (!columns)
         {
             AppBuilder.Configure<Application>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = false }).SetupWithoutStarting();
             Application.Current!.Styles.Add(new FluentTheme());
-            plot = new PlotView { ShowGrid = false };
+            plot = new PlotView { ShowGrid = cachedPlot };
+            if (cachedPlot)
+            {
+                plot.XAxis.Title = "Time (s)";
+                plot.YAxis.Title = "Amplitude (V)";
+                RenderOptions.SetBitmapInterpolationMode(plot, BitmapInterpolationMode.None);
+            }
             for (int c = 0; c < Channels; c++) plot.Series.Add(new(UniformChannelSource.FromChannel(group, c)) { UsePeakEnvelope = true });
             plot.SetViewRange(new(new(0, 10), new(-2, 5)));
             plot.Measure(new(Width, Height)); plot.Arrange(new(0, 0, Width, Height));
         }
+        using var scene = cachedPlot ? new CachedPlotLayer(plot!, group, 1) : null;
+        if (scene != null) plot!.TrialSeriesLayer = scene.Draw;
         var block = new float[Channels * ((Rate + Hz - 1) / Hz)];
         for (int i = 0; i < block.Length / Channels; i++)
             for (int c = 0; c < Channels; c++) block[i * Channels + c] = (float)(c + .38 * Math.Sin(i * (.01 + .002 * c)));
@@ -74,7 +84,7 @@ internal static class Program
         }
         int warmup = 2 * Hz, frames = seconds * Hz, last = warmup + frames;
         var ready = new long[last + 1];
-        var colours = Enumerable.Range(0, columns ? 0 : last + 1).Select(id =>
+        var colours = Enumerable.Range(0, columns || cachedPlot ? 0 : last + 1).Select(id =>
         {
             byte r = (byte)(8 + 16 * ((id >> 8) & 15)), g = (byte)(8 + 16 * ((id >> 4) & 15)), b = (byte)(8 + 16 * (id & 15));
             return (new SolidColorBrush(Color.FromRgb(r, g, b)).ToImmutable(),
@@ -93,7 +103,7 @@ internal static class Program
         try
         {
             var target = columns ? new ColumnTarget(group, presenter, transport == "columns-scroll", Hz) : null;
-            using var gpu = transport == "gpu" ? new GpuTarget(presenter, Width, Height) : null;
+            using var gpu = transport is "gpu" or "plot-cache" ? new GpuTarget(presenter, Width, Height) : null;
             if (bitmap != null) pixels = Marshal.AllocHGlobal(Width * Height * 4);
             long waitBegin = 0, slot = 0;
             void Wait()
@@ -105,8 +115,9 @@ internal static class Program
             Frame Draw()
             {
                 if (order == "wait-first") Wait();
-                long snapshot = Now();
                 long end = group.Available.End;
+                // 在取得锁保护的尾点后标时，生产者可能正好在读取前完成下一次写入。
+                long snapshot = Now();
                 int id = (int)Math.Round((end - Capacity) * (double)Hz / Rate);
                 ColumnTarget.Update update = default;
                 if (target != null) update = target.Draw(end);
@@ -114,7 +125,7 @@ internal static class Program
                 {
                     double right = (end - 1) / (double)Rate;
                     plot!.SetXRange(new(right - 10, right));
-                    (plot.Series[0].Stroke, plot.Series[1].Stroke) = colours[id];
+                    if (!cachedPlot) (plot.Series[0].Stroke, plot.Series[1].Stroke) = colours[id];
                     if (gpu != null) gpu.Draw(plot);
                     else bitmap!.Render(plot);
                 }
@@ -142,7 +153,7 @@ internal static class Program
                 using (var file = new FileStream(path + ".tmp", FileMode.CreateNew)) JsonSerializer.Serialize(file, value);
                 File.Move(path + ".tmp", path);
             }
-            Save("positions.json", new { x = origin.X + (columns ? ColumnTarget.Width - 1 : 68 + 960), y0 = origin.Y + (columns ? 0 : 26) + ColumnTarget.ToY(0),
+            Save("positions.json", new { x = origin.X + (columns ? ColumnTarget.Width - 1 : 68 + (cachedPlot ? ColumnTarget.Width - 2 : 960)), y0 = origin.Y + (columns ? 0 : 26) + ColumnTarget.ToY(0),
                 y1 = origin.Y + (columns ? 0 : 26) + ColumnTarget.ToY(1), width = 1920, height = 1080, pid = Environment.ProcessId });
             var clock = Stopwatch.StartNew();
             while (!File.Exists(Path.Combine(directory, "observer.ready")))

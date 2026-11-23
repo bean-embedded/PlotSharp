@@ -53,7 +53,13 @@ public sealed class SampleCursorTests
             using var changed = window.CaptureRenderedFrame();
             Assert.Single(plot.SampleCursor!.Readings);
             Assert.Equal(2, read.Readings.Length);
-            window.MouseMove(new(5, 10));
+            // 笔的退出不应清掉仍在图上的鼠标。活动指针自己退出才清除。
+            void Leave(IPointer leaving) => plot.RaiseEvent(new PointerEventArgs(InputElement.PointerExitedEvent,
+                plot, leaving, window, new Point(5, 10), 300, new PointerPointProperties(), KeyModifiers.None));
+            Leave(new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, false));
+            using var retained = window.CaptureRenderedFrame();
+            Assert.NotNull(plot.SampleCursor);
+            Leave(pointer);
             using var cleared = window.CaptureRenderedFrame();
             Assert.Null(plot.SampleCursor);
         }

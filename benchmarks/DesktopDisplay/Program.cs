@@ -176,12 +176,15 @@ public sealed class DisplayApp : Application
         {
             long first = ready[warmup + 1], last = ready[^1];
             var moves = pointer.Moves.Where(m => m.Time >= first && m.Time <= last).ToArray();
+            int otherMoves = pointer.OtherMoves.Count(t => t >= first && t <= last);
+            int exits = pointer.Exits.Count(t => t >= first && t <= last);
+            int otherExits = pointer.OtherExits.Count(t => t >= first && t <= last);
             var reads = pointer.Readouts.Where(t => t >= first && t <= last).ToArray();
             if (layer.LastBatch != frames + warmup || group.Available.Count != capacity ||
                 group.Available.End != capacity + (long)(frames + warmup) * rate / hz ||
-                (scenario == "sweep" ? reads.Length == 0 || moves.Length < seconds || moves.Max(m => m.X) - moves.Min(m => m.X) < width / scale / 2 : moves.Length != 0))
+                (scenario == "sweep" ? exits != 0 || reads.Length == 0 || moves.Length < seconds || moves.Max(m => m.X) - moves.Min(m => m.X) < width / scale / 2 : otherMoves != 0 || moves.Length != 0))
                 throw new InvalidOperationException($"Incomplete {scenario} load: batch={layer.LastBatch}, moves={moves.Length}, readouts={reads.Length}");
-            Save("interaction.json", new { scenario, sent, moveQpc = moves.Select(m => m.Time), readQpc = reads,
+            Save("interaction.json", new { scenario, sent, exits, otherMoves, otherExits, pointerInput = "routed", moveQpc = moves.Select(m => m.Time), readQpc = reads,
                 layer.Frames, views = layer.Views.Select(v => new { id = v.Batch, qpc = v.Qpc }), layer.ColumnsRebuilt, layer.LastBatch, acceptedPerChannel = group.Available.End,
                 retainedPerChannel = group.Available.Count, plot.ShowGrid, plot.IsSampleCursorEnabled, hostMarkers = 2 });
             plot.TrialSeriesLayer = null;

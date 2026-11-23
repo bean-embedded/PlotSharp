@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../DesktopDisplay/CachedPlotLayer.cs" Link="CachedPlotLayer.cs" />
     <ProjectReference Include="../../src/PlotSharp.Avalonia/PlotSharp.Avalonia.csproj" />
     <PackageReference Include="Avalonia.Angle.Windows.Natives" Version="2.1.27548.20260419" />
     <PackageReference Include="Avalonia.Headless" Version="$(AvaloniaVersion)" />

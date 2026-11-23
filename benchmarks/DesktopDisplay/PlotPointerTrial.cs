@@ -1,28 +1,39 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
 using PlotSharp.Avalonia;
 
 namespace PlotSharp.DesktopDisplay;
 
 internal sealed class PlotPointerTrial
 {
-    [DllImport("user32", SetLastError = true)]
-    private static extern bool PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
-    private readonly nint _hwnd;
-    private readonly int _left, _width, _y;
+    private readonly Window _window;
+    private readonly PlotView _plot;
+    private readonly Pointer _pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+    private readonly Point _origin;
+    private readonly double _width, _height;
     internal readonly List<(long Time, double X)> Moves = [];
     internal readonly List<long> Readouts = [];
+    internal readonly List<long> OtherMoves = [];
+    internal readonly List<long> Exits = [];
+    internal readonly List<long> OtherExits = [];
 
     internal PlotPointerTrial(Window window, PlotView plot)
     {
-        _hwnd = window.TryGetPlatformHandle()!.Handle;
-        var origin = plot.TranslatePoint(new Point(68, 26), window)!.Value;
-        _left = (int)Math.Round(origin.X * window.RenderScaling);
-        _y = (int)Math.Round(origin.Y * window.RenderScaling) + 540;
-        _width = 1920;
-        plot.PointerMoved += (_, e) => Moves.Add((Stopwatch.GetTimestamp(), e.GetPosition(plot).X));
+        _window = window;
+        _plot = plot;
+        _origin = plot.TranslatePoint(new Point(68, 26), window)!.Value;
+        _width = 1920 / window.RenderScaling;
+        _height = 1080 / window.RenderScaling;
+        plot.PointerMoved += (_, e) =>
+        {
+            long stamp = Stopwatch.GetTimestamp();
+            if (e.Pointer == _pointer) Moves.Add((stamp, e.GetPosition(plot).X));
+            else OtherMoves.Add(stamp);
+        };
+        plot.PointerExited += (_, e) => (e.Pointer == _pointer ? Exits : OtherExits).Add(Stopwatch.GetTimestamp());
         plot.PropertyChanged += (_, e) =>
         {
             if (e.Property == PlotView.SampleCursorProperty && plot.SampleCursor is { Readings.Length: 4 } cursor &&
@@ -30,7 +41,8 @@ internal sealed class PlotPointerTrial
         };
     }
 
-    // 仅发到验收窗口，不移动系统光标。约 500 Hz 往返扫过中间 80%，避开右端的批号探针。
+    // 从控件的指针路由入口施加载荷。伪造 WM_MOUSEMOVE 会和真实鼠标的离开通知交错。
+    // 每次等 UI 处理完再发下一次，UI 忙时不会积压一串已经过期的位置。
     internal int Sweep(CancellationToken stop)
     {
         var clock = Stopwatch.StartNew();
@@ -39,15 +51,13 @@ internal sealed class PlotPointerTrial
         {
             long ms = clock.ElapsedMilliseconds;
             double position = .1 + .8 * Math.Abs(ms % 800 - 400) / 400;
-            Move(_left + (int)(_width * position));
+            var point = _origin + new Vector(_width * position, _height * .5);
+            Dispatcher.UIThread.Invoke(() => _plot.RaiseEvent(new PointerEventArgs(
+                InputElement.PointerMovedEvent, _plot, _pointer, _window, point, (ulong)ms,
+                new PointerPointProperties(), KeyModifiers.None)), DispatcherPriority.Input);
             sent++;
             while (clock.ElapsedMilliseconds < ms + 2 && !stop.IsCancellationRequested) Thread.Sleep(1);
         }
         return sent;
-    }
-
-    private void Move(int x)
-    {
-        if (!PostMessageW(_hwnd, 0x0200, 0, (_y << 16) | x)) throw new System.ComponentModel.Win32Exception();
     }
 }

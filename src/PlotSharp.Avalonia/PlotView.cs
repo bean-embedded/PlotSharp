@@ -189,7 +189,7 @@ public sealed partial class PlotView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_drag == null && e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Track(e.GetPosition(this));
+        if (_drag == null && e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Track(e.Pointer, e.GetPosition(this));
         if (_drag != e.Pointer || Area.Width <= 0 || Area.Height <= 0) return;
         if (_selecting)
         {
@@ -214,7 +214,7 @@ public sealed partial class PlotView : Control
         if (_drag != e.Pointer || e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         var selected = _selecting ? DragRange(e.GetPosition(this).X) : null;
         e.Pointer.Capture(null);
-        if (e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Track(e.GetPosition(this));
+        if (e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Track(e.Pointer, e.GetPosition(this));
         if (selected is { } range)
         {
             SetCurrentValue(SelectedXRangeProperty, (AxisRange?)range);
