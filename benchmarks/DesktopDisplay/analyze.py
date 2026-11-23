@@ -18,6 +18,18 @@ def p95(values):
     return sorted(values)[math.ceil(.95 * len(values)) - 1] if values else None
 
 
+def first_visible_sample(data, batch):
+    """Earliest plotted sample, relative to the end of the prefill."""
+    end = batch * data['rate'] // data['hz']
+    capacity = data.get('capacity', 10 * data['rate'])
+    if data.get('transport') in ('columns-full', 'columns-scroll'):
+        # 固定时间格只显示最后 width 列，可能比原始环形缓冲少不到一列。
+        width = data['width']
+        left = (end + capacity - 1) * width // capacity + 1 - width
+        return (left * capacity + width - 1) // width - capacity
+    return end - capacity
+
+
 def analyze(data, rows, method):
     ready = data['ready']
     warmup = data['warmup']
@@ -52,7 +64,7 @@ def analyze(data, rows, method):
     covered_latency = []
     cumulative = first
     for batch, stamp in first_seen.items():
-        first_in_window = batch * data['rate'] // data['hz'] - data.get('capacity', 10 * data['rate'])
+        first_in_window = first_visible_sample(data, batch)
         covered_latency.extend((stamp - ready[n]) * ms for n in range(cumulative, batch + 1)
                                if (n - 1) * data['rate'] // data['hz'] >= first_in_window)
         cumulative = batch + 1

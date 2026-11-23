@@ -17,7 +17,7 @@ internal static class Program
 {
     private const int Width = 2010, Height = 1158, Rate = 1_000_000, Capacity = 10 * Rate, Hz = 60, Channels = 4;
     private static long Now() => Stopwatch.GetTimestamp();
-    private sealed record Frame(int id, long waitBegin, long slot, long snapshot, long drawn, long uploaded, long presentBegin, long presentEnd);
+    private sealed record Frame(int id, long waitBegin, long slot, long snapshot, long drawn, long uploaded, long presentBegin, long presentEnd, int shift, int rebuilt, int copied, int hr);
 
     [STAThread]
     private static int Main(string[] args)
@@ -26,13 +26,16 @@ internal static class Program
             throw new ArgumentException("Usage: seconds new-output-directory");
         string order = Environment.GetEnvironmentVariable("PLOTSHARP_FRAME_ORDER") ?? "wait-first";
         if (order is not ("wait-first" or "snapshot-first")) throw new ArgumentException("Unknown frame order");
-        var hwnd = Native.window_open(Width, Height, out var origin);
+        string transport = Environment.GetEnvironmentVariable("PLOTSHARP_FRAME_TRANSPORT") ?? "gpu";
+        if (transport is not ("gpu" or "bitmap" or "columns-full" or "columns-scroll")) throw new ArgumentException("Unknown transport");
+        bool columns = transport.StartsWith("columns-", StringComparison.Ordinal);
+        var hwnd = Native.window_open(columns ? ColumnTarget.Width : Width, columns ? ColumnTarget.Height : Height, out var origin);
         if (hwnd == 0) throw new InvalidOperationException("Cannot create the ordinary Win32 window");
         using var stop = new CancellationTokenSource();
         Exception? error = null;
         var thread = new Thread(() =>
         {
-            try { Run(hwnd, origin, seconds, args[1], order, stop.Token); }
+            try { Run(hwnd, origin, seconds, args[1], order, transport, columns, stop.Token); }
             catch (Exception ex) { error = ex; }
             finally { Native.window_close(hwnd); }
         });
@@ -46,16 +49,20 @@ internal static class Program
         return 1;
     }
 
-    private static void Run(nint hwnd, Native.Point origin, int seconds, string directory, string order, CancellationToken stop)
+    private static void Run(nint hwnd, Native.Point origin, int seconds, string directory, string order, string transport, bool columns, CancellationToken stop)
     {
         // 这一线程独占场景、位图和交换链。窗口消息和采集都有各自的线程。
-        AppBuilder.Configure<Application>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = false }).SetupWithoutStarting();
-        Application.Current!.Styles.Add(new FluentTheme());
         var group = new SynchronizedWaveformBuffer(Channels, Capacity, Rate);
-        var plot = new PlotView { ShowGrid = false };
-        for (int c = 0; c < Channels; c++) plot.Series.Add(new(UniformChannelSource.FromChannel(group, c)) { UsePeakEnvelope = true });
-        plot.SetViewRange(new(new(0, 10), new(-2, 5)));
-        plot.Measure(new(Width, Height)); plot.Arrange(new(0, 0, Width, Height));
+        PlotView? plot = null;
+        if (!columns)
+        {
+            AppBuilder.Configure<Application>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            Application.Current!.Styles.Add(new FluentTheme());
+            plot = new PlotView { ShowGrid = false };
+            for (int c = 0; c < Channels; c++) plot.Series.Add(new(UniformChannelSource.FromChannel(group, c)) { UsePeakEnvelope = true });
+            plot.SetViewRange(new(new(0, 10), new(-2, 5)));
+            plot.Measure(new(Width, Height)); plot.Arrange(new(0, 0, Width, Height));
+        }
         var block = new float[Channels * ((Rate + Hz - 1) / Hz)];
         for (int i = 0; i < block.Length / Channels; i++)
             for (int c = 0; c < Channels; c++) block[i * Channels + c] = (float)(c + .38 * Math.Sin(i * (.01 + .002 * c)));
@@ -67,14 +74,12 @@ internal static class Program
         }
         int warmup = 2 * Hz, frames = seconds * Hz, last = warmup + frames;
         var ready = new long[last + 1];
-        var colours = Enumerable.Range(0, last + 1).Select(id =>
+        var colours = Enumerable.Range(0, columns ? 0 : last + 1).Select(id =>
         {
             byte r = (byte)(8 + 16 * ((id >> 8) & 15)), g = (byte)(8 + 16 * ((id >> 4) & 15)), b = (byte)(8 + 16 * (id & 15));
             return (new SolidColorBrush(Color.FromRgb(r, g, b)).ToImmutable(),
                     new SolidColorBrush(Color.FromRgb((byte)(255-r), (byte)(255-g), (byte)(255-b))).ToImmutable());
         }).ToArray();
-        string transport = Environment.GetEnvironmentVariable("PLOTSHARP_FRAME_TRANSPORT") ?? "gpu";
-        if (transport is not ("gpu" or "bitmap")) throw new ArgumentException("Unknown transport");
         int maxLatency = int.Parse(Environment.GetEnvironmentVariable("PLOTSHARP_MAX_LATENCY") ?? "1");
         if (maxLatency is < 1 or > 2) throw new ArgumentOutOfRangeException(nameof(maxLatency));
         int interval = int.Parse(Environment.GetEnvironmentVariable("PLOTSHARP_PRESENT_INTERVAL") ?? "1");
@@ -83,11 +88,12 @@ internal static class Program
         using var changed = new AutoResetEvent(false);
         using var cancelWriter = CancellationTokenSource.CreateLinkedTokenSource(stop);
         Task? writer = null;
-        Marshal.ThrowExceptionForHR(Native.presenter_open(hwnd, Width, Height, maxLatency, out var presenter));
+        Marshal.ThrowExceptionForHR(Native.presenter_open(hwnd, columns ? ColumnTarget.Width : Width, columns ? ColumnTarget.Height : Height, maxLatency, columns ? 1 : 0, out var presenter));
         nint pixels = 0;
         try
         {
-            using var gpu = bitmap == null ? new GpuTarget(presenter, Width, Height) : null;
+            var target = columns ? new ColumnTarget(group, presenter, transport == "columns-scroll", Hz) : null;
+            using var gpu = transport == "gpu" ? new GpuTarget(presenter, Width, Height) : null;
             if (bitmap != null) pixels = Marshal.AllocHGlobal(Width * Height * 4);
             long waitBegin = 0, slot = 0;
             void Wait()
@@ -102,11 +108,16 @@ internal static class Program
                 long snapshot = Now();
                 long end = group.Available.End;
                 int id = (int)Math.Round((end - Capacity) * (double)Hz / Rate);
-                double right = (end - 1) / (double)Rate;
-                plot.SetXRange(new(right - 10, right));
-                (plot.Series[0].Stroke, plot.Series[1].Stroke) = colours[id];
-                if (gpu != null) gpu.Draw(plot);
-                else bitmap!.Render(plot);
+                ColumnTarget.Update update = default;
+                if (target != null) update = target.Draw(end);
+                else
+                {
+                    double right = (end - 1) / (double)Rate;
+                    plot!.SetXRange(new(right - 10, right));
+                    (plot.Series[0].Stroke, plot.Series[1].Stroke) = colours[id];
+                    if (gpu != null) gpu.Draw(plot);
+                    else bitmap!.Render(plot);
+                }
                 long drawn = Now();
                 if (bitmap != null)
                 {
@@ -116,10 +127,12 @@ internal static class Program
                 long uploaded = Now();
                 if (order == "snapshot-first") Wait();
                 long start = Now();
-                int hr = Native.submit(presenter, interval);
+                int scrollColumns = transport == "columns-scroll" && update.Copied < ColumnTarget.Width ? update.Shift : 0;
+                int hr = columns ? Native.submit_columns(presenter, interval, ColumnTarget.Width, ColumnTarget.Height, scrollColumns, update.Copied)
+                    : Native.submit(presenter, interval);
                 long finish = Now();
                 if (hr != 0) throw new InvalidOperationException($"Present returned {hr:X8}");
-                return new(id, waitBegin, slot, snapshot, drawn, uploaded, start, finish);
+                return new(id, waitBegin, slot, snapshot, drawn, uploaded, start, finish, scrollColumns, update.Rebuilt, update.Copied, hr);
             }
             var records = new List<Frame>(last + 2) { Draw() };
             Directory.CreateDirectory(directory);
@@ -129,8 +142,8 @@ internal static class Program
                 using (var file = new FileStream(path + ".tmp", FileMode.CreateNew)) JsonSerializer.Serialize(file, value);
                 File.Move(path + ".tmp", path);
             }
-            Save("positions.json", new { x = origin.X + 68 + 960, y0 = origin.Y + 26 + (int)Math.Round(5.0/7*1080),
-                y1 = origin.Y + 26 + (int)Math.Round(4.0/7*1080), width = 1920, height = 1080, pid = Environment.ProcessId });
+            Save("positions.json", new { x = origin.X + (columns ? ColumnTarget.Width - 1 : 68 + 960), y0 = origin.Y + (columns ? 0 : 26) + ColumnTarget.ToY(0),
+                y1 = origin.Y + (columns ? 0 : 26) + ColumnTarget.ToY(1), width = 1920, height = 1080, pid = Environment.ProcessId });
             var clock = Stopwatch.StartNew();
             while (!File.Exists(Path.Combine(directory, "observer.ready")))
             {

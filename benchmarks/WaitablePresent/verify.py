@@ -4,10 +4,11 @@ import csv
 import json
 import sys
 from bisect import bisect_right
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'DesktopDisplay'))
-from analyze import p95, report
+from analyze import first_visible_sample, p95, report
 
 
 def match_present(starts, frames, timestamp):
@@ -16,6 +17,25 @@ def match_present(starts, frames, timestamp):
     if i < 0 or timestamp > frames[i]['presentEnd']:
         raise ValueError(f'No Present bracket contains QPC {timestamp}')
     return i
+
+
+def column_stats(data, frames):
+    width, capacity = data['width'], data['capacity']
+    previous_end = 0
+    histogram = Counter()
+    for frame in frames:
+        end = capacity + frame['id'] * data['rate'] // data['hz']
+        right = (end - 1) * width // capacity + 1
+        rebuilt = min(width, right - previous_end * width // capacity)
+        copied = rebuilt if data['transport'] == 'columns-scroll' else width
+        shift = right - ((previous_end - 1) * width // capacity + 1) if copied < width else 0
+        expected = (shift, rebuilt, copied, 0)
+        if tuple(frame[k] for k in ('shift', 'rebuilt', 'copied', 'hr')) != expected:
+            raise ValueError(f'Incorrect column submission at batch {frame["id"]}: expected {expected}')
+        previous_end = end
+        if frame['id'] > data['warmup']:
+            histogram[copied] += 1
+    return dict(copiedColumnsHistogram=dict(sorted(histogram.items())))
 
 
 def verify(directory):
@@ -63,12 +83,26 @@ def verify(directory):
         if batch < first:
             continue
         identical.append((stamp - ready[batch]) * 1000 / freq)
-        window_start = batch * data['rate'] // data['hz'] - data['capacity']
+        window_start = first_visible_sample(data, batch)
         for n in range(next_id, batch + 1):
             if (n-1) * data['rate'] // data['hz'] >= window_start:
                 covered.append((stamp-ready[n]) * 1000 / freq)
         next_id = max(next_id, batch + 1)
     active = [r for r in frames if r['id'] >= first]
+    extras = {}
+    if data.get('transport') in ('columns-full', 'columns-scroll'):
+        extras = column_stats(data, frames)
+        display_by_id = dict(displayed)
+        # 对确实读到同一批号的帧，比较系统显示时间和像素读回完成时间。
+        # 这个差值包含观察器采样间隔，只作诊断，不用于替代桌面验收。
+        reads = {}
+        with (directory / 'desktop.csv').open(newline='') as f:
+            for row in csv.DictReader(f):
+                batch = int(row['id'])
+                if batch >= first and batch in display_by_id:
+                    reads.setdefault(batch, int(row['qpc']))
+        extras.update(pairedDesktopReads=len(reads), displayToFirstReadP95Ms=p95([
+            (stamp - display_by_id[batch]) * 1000 / freq for batch, stamp in reads.items()]))
     return dict(order=order, transport=data.get('transport', 'bitmap'), maxLatency=data.get('maxLatency', 1), interval=data.get('interval', 1),
                 acceptedPerChannel=data['acceptedPerChannel'], retainedPerChannel=data['retainedPerChannel'],
                 waitP95Ms=p95([(r['slot']-r['waitBegin'])*1000/freq for r in active]),
@@ -80,7 +114,7 @@ def verify(directory):
                 desktopCoveragePercent=100-result['unobservedPercent'], desktopReadyToCoveredP95Ms=result['readyToCoveredP95Ms'],
                 missedPercent=result['present']['missedPercent'], missedSlots=result['present']['missedVblanks'],
                 slots=result['present']['refreshSlots'], modes=result['present']['displayedModes'], passed=result['passed'],
-                failures=result['failures'])
+                failures=result['failures']) | extras
 
 
 if __name__ == '__main__':
