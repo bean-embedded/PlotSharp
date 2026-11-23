@@ -18,7 +18,7 @@ static int decode(const BYTE* first, const BYTE* second) {
     return id;
 }
 
-static int observe(int x, int y0, int y1, const std::string& dir, int seconds) {
+static int observe(int x, int y0, int y1, const std::string& dir, int seconds, bool calibrationOnly) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     int top = std::min(y0, y1), height = std::abs(y0 - y1) + 1;
     HDC desktop = GetDC(nullptr), memory = CreateCompatibleDC(desktop);
@@ -49,6 +49,7 @@ static int observe(int x, int y0, int y1, const std::string& dir, int seconds) {
         if (!calibrated && id == 0) {
             calibrated = true;
             std::ofstream(dir + "/observer.ready") << "calibrated\n";
+            if (calibrationOnly) break;
         }
         if (now.QuadPart - start.QuadPart > seconds * frequency.QuadPart ||
             (calibrated && GetFileAttributesA((dir + "/batches.json").c_str()) != INVALID_FILE_ATTRIBUTES)) break;
@@ -62,7 +63,8 @@ static int observe(int x, int y0, int y1, const std::string& dir, int seconds) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 6) return 2;
-    try { return observe(std::stoi(argv[1]), std::stoi(argv[2]), std::stoi(argv[3]), argv[4], std::stoi(argv[5])); }
+    bool calibrationOnly = argc == 7 && std::string(argv[6]) == "--calibration-only";
+    if (argc != 6 && !calibrationOnly) return 2;
+    try { return observe(std::stoi(argv[1]), std::stoi(argv[2]), std::stoi(argv[3]), argv[4], std::stoi(argv[5]), calibrationOnly); }
     catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }
 }

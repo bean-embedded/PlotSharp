@@ -5,11 +5,13 @@ import csv
 import json
 import math
 import re
+from collections import Counter
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'Present'))
-from summarize import displayed_chains
+from summarize import displayed_chains, distribution
+from stage_summary import ready_delay, stages
 
 
 def p95(values):
@@ -71,6 +73,29 @@ def analyze(data, rows, method):
                 uiRecordP95Ms=p95(renders), uiRecords=len(renders))
 
 
+def missed_slot_stages(shown, slots, frequency, panel_hz):
+    # 每个长间隔可能覆盖多个刷新周期。仅用下一张实际显示帧自己的 Present/Ready 时间戳。
+    counts = dict(notPresented=0, submittedNotReady=0, readyNotDisplayed=0, unknownReady=0)
+    lead_ms = []
+    for previous, following, span in zip(shown, shown[1:], slots):
+        if span < 2:
+            continue
+        delay = ready_delay(following)
+        ready = None if delay is None else following.present + round(delay * frequency / 1000)
+        for j in range(1, span):
+            checkpoint = previous.display + round(j * frequency / panel_hz)
+            if checkpoint < following.present:
+                counts['notPresented'] += 1
+            elif ready is None:
+                counts['unknownReady'] += 1
+            elif checkpoint < ready:
+                counts['submittedNotReady'] += 1
+            else:
+                counts['readyNotDisplayed'] += 1
+                lead_ms.append((checkpoint - ready) * 1000 / frequency)
+    return {'checkpoints': counts, 'alreadyReadyLeadMs': distribution(lead_ms)}
+
+
 def present_stats(directory, data, pid, panel_hz):
     first = data['ready'][data['warmup'] + 1]
     last = data['ready'][-1]
@@ -90,16 +115,27 @@ def present_stats(directory, data, pid, panel_hz):
     ms = 1000 / data['frequency']
     intervals = [(b.display - a.display) * ms for a, b in zip(shown, shown[1:])]
     result = counts | {'displayIntervalP95Ms': p95(intervals)}
+    result['displayedModes'] = dict(Counter(frame.row['PresentMode'] for frame in shown))
+    result['stages'] = stages(shown)
     if panel_hz == data['hz'] and intervals:
         # 计入稳态首尾，避免仅截到一小段连续帧也给出 0% 漏刷新。
         slots = [max(0, math.floor(gap * panel_hz / 1000 + .5)) for gap in intervals]
         edges = sum(math.floor(gap * panel_hz / data['frequency'])
                     for gap in [shown[0].display - first, last - shown[-1].display])
+        result['edgeSlots'] = edges
+        result['intervalSlotHistogram'] = dict(sorted(Counter(slots).items()))
+        # 稳态两端和未知显示事件没有可归属的相邻帧，不作阶段判断。
+        if not counts['unknown']:
+            result['interiorMisses'] = missed_slot_stages(shown, slots, data['frequency'], panel_hz)
         missed = edges + sum(max(0, slot - 1) for slot in slots)
         total = edges + sum(slots)
         if total:
             result.update(missedVblanks=missed, refreshSlots=total, missedPercent=100 * missed / total)
     return result
+
+
+def trace_complete(log):
+    return 'Stopped recording.' in log and not re.search(r'(?im)^.*(?:[1-9]\d* ETW events were lost|\berror:)', log)
 
 
 def acceptance(data, result, pos, log):
@@ -115,7 +151,7 @@ def acceptance(data, result, pos, log):
     # 即使每秒只读到一张图，十秒窗口也可能覆盖全部批次。用不同色标的比例校验实际更新。
     if result['unobservedPercent'] > 5:
         errors.append('More than 5% of desktop batch IDs were not observed directly')
-    if 'Stopped recording.' not in log or re.search(r'(?im)^.*(?:[1-9]\d* ETW events were lost|\berror:)', log):
+    if not trace_complete(log):
         errors.append('Incomplete PresentMon session, lost ETW events or recorder error')
     present = result.get('present', {})
     if present.get('unknown') != 0 or present.get('missedPercent', 100) >= 1:

@@ -19,6 +19,8 @@ Windows x64 build 26200，Ryzen 7 5800H，.NET SDK 11.0.100，Avalonia 12.1.4，
 
 另一次 120 Hz 主屏、每秒 60 批的对照中，UI 记录 P95 为 5.51 ms，可见延迟上界 P95 为 20.04 ms，桌面读到 3599 / 3600 个不同批号。[120 Hz 原始记录](v010-desktop-120hz.zip)
 
+这次 132 个漏刷新周期的逐帧归因、桌面回读开关对照与全屏宿主对照见[窗口呈现排查](refresh-slot-investigation.md)。
+
 ## 如何复测桌面
 
 在支持 60 Hz 的 Windows 主屏上运行。需要 .NET 11、Python 3、MSVC 开发者命令行和 PresentMon 2.6.0。以下命令在仓库根目录的开发者 PowerShell 中执行，最后一个参数指向本机的 PresentMon。输出目录选新名字。

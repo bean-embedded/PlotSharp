@@ -1,6 +1,7 @@
 import unittest
 
-from analyze import acceptance, analyze, decode_recorder_log
+from analyze import acceptance, analyze, decode_recorder_log, missed_slot_stages
+from summarize import Displayed
 
 
 class DesktopAnalysisTests(unittest.TestCase):
@@ -31,6 +32,22 @@ class DesktopAnalysisTests(unittest.TestCase):
         for encoding in ('utf-8', 'utf-8-sig', 'utf-16'):
             with self.subTest(encoding=encoding):
                 self.assertEqual(decode_recorder_log(text.encode(encoding)), text)
+
+    def test_long_gap_accounts_for_each_slot_using_the_next_displayed_frame(self):
+        # 频率 1 kHz、刷新 100 Hz。三个截点分别落在提交前、渲染中、就绪后。
+        first = Displayed(0, 10, 10, {})
+        following = Displayed(25, 50, 25, {'msUntilRenderComplete': '12'})
+        result = missed_slot_stages([first, following], [4], 1000, 100)
+        self.assertEqual(result['checkpoints'], dict(notPresented=1, submittedNotReady=1,
+                                                   readyNotDisplayed=1, unknownReady=0))
+        self.assertEqual(result['alreadyReadyLeadMs']['p50'], 3)
+
+    def test_invalid_ready_timestamp_is_not_counted_as_ready(self):
+        first = Displayed(0, 10, 10, {})
+        following = Displayed(10, 30, 20, {'msUntilRenderComplete': '0'})
+        result = missed_slot_stages([first, following], [2], 1000, 100)
+        self.assertEqual(result['checkpoints']['unknownReady'], 1)
+        self.assertIsNone(result['alreadyReadyLeadMs'])
 
     def test_formal_acceptance_needs_three_measurements_from_the_same_full_run(self):
         load = dict(width=1920, height=1080, frames=3600, rate=1_000_000, hz=60, channels=4,

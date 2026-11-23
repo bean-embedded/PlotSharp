@@ -4,6 +4,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Themes.Fluent;
 using PlotSharp.Avalonia;
@@ -16,8 +17,9 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 2 || !int.TryParse(args[0], out int seconds) || seconds is < 2 or > 60)
-            throw new ArgumentException("Usage: <seconds 2..60> <new report directory>");
+        if (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] != "--fullscreen-host") ||
+            !int.TryParse(args[0], out int seconds) || seconds is < 2 or > 60)
+            throw new ArgumentException("Usage: <seconds 2..60> <new report directory> [--fullscreen-host]");
         var platform = new Win32PlatformOptions();
         platform.CompositionMode = [Win32CompositionMode.LowLatencyDxgiSwapChain, .. platform.CompositionMode];
         return AppBuilder.Configure<DisplayApp>().UsePlatformDetect().With(platform).StartWithClassicDesktopLifetime(args);
@@ -36,9 +38,10 @@ public sealed class DisplayApp : Application
             var plot = new PlotView { ShowGrid = false, IsHitTestVisible = false };
             var window = new Window { Title = "PlotSharp · 桌面呈现验收", Content = plot, CanResize = false, Topmost = true,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen, Width = 1000, Height = 700 };
+            bool fullscreenHost = args.Length == 3;
             window.Opened += async (_, _) =>
             {
-                try { await Measure(window, plot, int.Parse(args[0]), args[1]); desktop.Shutdown(); }
+                try { await Measure(window, plot, int.Parse(args[0]), args[1], fullscreenHost); desktop.Shutdown(); }
                 catch (Exception ex) { Console.Error.WriteLine(ex); desktop.Shutdown(1); }
             };
             desktop.MainWindow = window;
@@ -46,7 +49,7 @@ public sealed class DisplayApp : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static async Task Measure(Window window, PlotView plot, int seconds, string directory)
+    private static async Task Measure(Window window, PlotView plot, int seconds, string directory, bool fullscreenHost)
     {
         const int channels = 4, rate = 1_000_000, capacity = 10 * rate, hz = 60;
         const bool envelope = true;
@@ -105,6 +108,24 @@ public sealed class DisplayApp : Application
             if (wait.Elapsed.TotalSeconds > 30) throw new TimeoutException("Desktop observer did not see the calibration colours.");
             await Task.Delay(25);
         }
+        if (fullscreenHost)
+        {
+            // 校准器在窗口状态下退出，然后扩展宿主表面。固定曲线物理尺寸，分开记录两种面积。
+            plot.Width = plot.Bounds.Width;
+            plot.Height = plot.Bounds.Height;
+            plot.HorizontalAlignment = HorizontalAlignment.Center;
+            plot.VerticalAlignment = VerticalAlignment.Center;
+            window.WindowState = WindowState.FullScreen;
+            await Task.Delay(500);
+            var screen = window.Screens.ScreenFromWindow(window) ?? throw new InvalidOperationException("Missing screen");
+            int surfaceWidth = (int)Math.Round(window.ClientSize.Width * window.RenderScaling);
+            int surfaceHeight = (int)Math.Round(window.ClientSize.Height * window.RenderScaling);
+            if (surfaceWidth != screen.Bounds.Width || surfaceHeight != screen.Bounds.Height ||
+                (int)Math.Round((plot.Bounds.Width - 90) * window.RenderScaling) != width ||
+                (int)Math.Round((plot.Bounds.Height - 78) * window.RenderScaling) != height)
+                throw new InvalidOperationException("Unexpected fullscreen surface or plot dimensions");
+            Save("surface.json", new { surfaceWidth, surfaceHeight, width, height });
+        }
         var timings = new List<(long Qpc, double Ms)>();
         using var meter = new MeterListener();
         meter.InstrumentPublished = (i, l) => { if (i.Name == "plotsharp.xy.render.duration") l.EnableMeasurementEvents(i); };
@@ -129,7 +150,7 @@ public sealed class DisplayApp : Application
             }
         });
         await Task.Delay(350);
-        Save("batches.json", new { warmup, frames, width, height, rate, hz, channels, capacity, envelope, frequency = Stopwatch.Frequency, ready,
+        Save("batches.json", new { warmup, frames, width, height, rate, hz, channels, capacity, envelope, fullscreenHost, frequency = Stopwatch.Frequency, ready,
             render = timings.Select(t => new { qpc = t.Qpc, ms = t.Ms }).ToArray() });
     }
 }

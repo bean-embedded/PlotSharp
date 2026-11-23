@@ -8,10 +8,13 @@ import time
 from panel import panel_rate, verify_primary_probe, wait_for_desktop
 
 
-def run(chart, observer, directory, seconds, presentmon):
+def run(chart, observer, directory, seconds, presentmon, calibration_only=False, fullscreen_host=False):
     directory.mkdir(parents=True, exist_ok=False)
+    host_args = [chart, str(seconds), str(directory)]
+    if fullscreen_host:
+        host_args.append('--fullscreen-host')
     with (directory / 'chart.log').open('w') as log, subprocess.Popen(
-        [chart, str(seconds), str(directory)], stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW
+        host_args, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW
     ) as host:
         monitor = None
         try:
@@ -29,10 +32,12 @@ def run(chart, observer, directory, seconds, presentmon):
             pos = json.loads((directory / 'positions.json').read_text())
             for y in (pos['y0'], pos['y1']):
                 verify_primary_probe(pos['x'], y)
-            subprocess.run([observer, str(pos['x']), str(pos['y0']), str(pos['y1']), str(directory), str(seconds + 12)],
-                           check=True, timeout=seconds + 20)
-            (directory / "method.txt").write_text("gdi")
-            if host.wait(timeout=15) != 0:
+            command = [observer, str(pos['x']), str(pos['y0']), str(pos['y1']), str(directory), str(seconds + 12)]
+            if calibration_only:
+                command.append('--calibration-only')
+            subprocess.run(command, check=True, timeout=seconds + 20)
+            (directory / 'method.txt').write_text('calibration-only' if calibration_only else 'gdi')
+            if host.wait(timeout=seconds + 15 if calibration_only else 15) != 0:
                 raise RuntimeError(f'Chart failed, inspect {log.name}')
             if monitor and (monitor.wait(timeout=60) != 0 or not (directory/'present.csv').is_file()):
                 raise RuntimeError('PresentMon failed')
@@ -51,10 +56,15 @@ if __name__ == '__main__':
     parser.add_argument('observer', type=Path)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--seconds', type=int, default=60, choices=range(2, 61), metavar='2..60')
+    parser.add_argument('--calibration-only', action='store_true',
+                        help='Stop GDI reads after calibration to isolate observer cost in the PresentMon trace')
+    parser.add_argument('--fullscreen-host', action='store_true', help='Diagnostic fullscreen surface with the same physical plot area')
     parser.add_argument("--presentmon", type=Path)
     parser.add_argument("--panel-hz", type=int, choices=[60], help="Temporarily use 60 Hz and restore the previous rate on exit")
     args = parser.parse_args()
+    if args.fullscreen_host and not args.calibration_only:
+        parser.error('--fullscreen-host requires --calibration-only because the probe pixels move')
     wait_for_desktop()
     with panel_rate(args.panel_hz) as actual_hz:
-        run(args.chart.resolve(), args.observer.resolve(), args.directory.resolve(), args.seconds, args.presentmon)
+        run(args.chart.resolve(), args.observer.resolve(), args.directory.resolve(), args.seconds, args.presentmon, args.calibration_only, args.fullscreen_host)
         (args.directory / 'panel-hz.txt').write_text(str(actual_hz))
