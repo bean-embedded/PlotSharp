@@ -42,11 +42,21 @@ def analyze(data, rows, method):
     invalid = 0
     read_times = []
     previous_stamp = -1
+    previous_desktop = 0
+    duplicate_calibrated = False
     for row in rows:
         stamp, batch = int(row['qpc']), int(row['id'])
         if stamp <= previous_stamp:
             raise ValueError('Desktop observations must be in QPC order')
         previous_stamp = stamp
+        if method == 'dxgi-duplication':
+            desktop = int(row['desktopQpc'])
+            if not previous_desktop < desktop <= stamp or int(row['accumulated']) < 1:
+                raise ValueError('Invalid desktop duplication timestamps or frame count')
+            if 1 <= batch <= last and desktop < ready[batch]:
+                raise ValueError('Desktop image preceded its batch')
+            previous_desktop = desktop
+            duplicate_calibrated |= batch == 0 and stamp < ready[first]
         # 尾批可能在生产结束后才到桌面。窗口从第一批就绪起，一直验证到尾批出现。
         if stamp >= ready[first] and last not in first_seen:
             invalid += not (0 <= batch <= last)
@@ -74,7 +84,7 @@ def analyze(data, rows, method):
     if any(not math.isfinite(v) or v <= 0 for v in renders):
         raise ValueError('Invalid UI render duration')
     missing = data['frames'] - len(first_seen)
-    return dict(method=method, expected=data['frames'], distinctObserved=len(first_seen),
+    return dict(method=method, duplicationCalibrated=duplicate_calibrated, expected=data['frames'], distinctObserved=len(first_seen),
                 distinctHz=len(first_seen) / (data['frames'] / data['hz']),
                 unobserved=missing, unobservedPercent=100 * missing / data['frames'],
                 notCovered=data['frames'] - len(covered_latency), invalidColourReads=invalid,
@@ -156,8 +166,9 @@ def acceptance(data, result, pos, log):
     load = tuple(data.get(k) for k in ('hz', 'frames', 'rate', 'channels', 'capacity', 'envelope', 'width', 'height'))
     if load != expected or (pos['width'], pos['height']) != (1920, 1080):
         errors.append('Expected 60 s at 60 Hz, 4 x 1 MSa/s, 10 s peak envelope at 1920 x 1080')
-    if result['panelHz'] != 60 or result['method'] != 'gdi':
-        errors.append('Expected the 60 Hz desktop and calibrated GDI observations')
+    calibrated = result['method'] == 'gdi' or (result['method'] == 'dxgi-duplication' and result.get('duplicationCalibrated'))
+    if result['panelHz'] != 60 or not calibrated:
+        errors.append('Expected a calibrated 60 Hz desktop pixel observer')
     if result['invalidColourReads'] or result['notCovered']:
         errors.append('Invalid colours or uncovered batches')
     # 即使每秒只读到一张图，十秒窗口也可能覆盖全部批次。用不同色标的比例校验实际更新。

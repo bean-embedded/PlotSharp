@@ -7,6 +7,12 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)] internal struct Point { public int X, Y; }
     private const string Dll = "plotsharp_presenter";
     [DllImport(Dll)] internal static extern nint window_open(int width, int height, out Point origin);
+    [DllImport(Dll)] internal static extern nint child_open(nint parent);
+    [DllImport(Dll)] internal static extern void child_close(nint child);
+    [DllImport(Dll)] internal static extern int child_geometry(nint child, out Point origin, out int width, out int height);
+    internal delegate void PointerSink(int x, int y, int simulated);
+    [DllImport(Dll)] internal static extern void window_set_pointer(nint hwnd, PointerSink sink);
+    [DllImport(Dll)] internal static extern int window_sweep(nint hwnd, int x, int y);
     [DllImport(Dll)] internal static extern void pump_messages();
     [DllImport(Dll)] internal static extern void window_close(nint hwnd);
     [DllImport(Dll)] internal static extern int presenter_open(nint hwnd, int width, int height, int maxLatency, int columnTrial, out nint presenter);

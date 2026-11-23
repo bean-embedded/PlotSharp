@@ -7,23 +7,51 @@
 using Microsoft::WRL::ComPtr;
 #define API extern "C" __declspec(dllexport)
 
+using PointerSink = void (CALLBACK*)(int, int, int);
+static constexpr UINT trial_move = WM_APP + 7;
+
 static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
-    if (msg == WM_DESTROY) { PostQuitMessage(0); return 0; }
+    auto sink = reinterpret_cast<PointerSink>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (sink && (msg == WM_MOUSEMOVE || msg == trial_move)) {
+        if (msg == WM_MOUSEMOVE) {
+            TRACKMOUSEEVENT tracking{sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&tracking);
+        }
+        sink(static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l)), msg == trial_move);
+        return 1;
+    }
+    if (sink && msg == WM_MOUSELEAVE) { sink(-1, -1, false); return 0; }
+    if (msg == WM_DESTROY && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD)) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(hwnd, msg, w, l);
 }
-API HWND window_open(int width, int height, POINT* client_origin) {
-    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+static bool register_class() {
     WNDCLASSW wc{};
     wc.hInstance = GetModuleHandleW(nullptr); wc.lpfnWndProc = window_proc;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.lpszClassName = L"PlotSharpWaitableTrial";
-    if (!RegisterClassW(&wc)) return nullptr;
+    return RegisterClassW(&wc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
+}
+API HWND child_open(HWND parent) {
+    if (!register_class()) return nullptr;
+    return CreateWindowExW(0, L"PlotSharpWaitableTrial", nullptr, WS_CHILD | WS_VISIBLE,
+        0, 0, 1, 1, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+}
+API void child_close(HWND child) { DestroyWindow(child); }
+API int child_geometry(HWND child, POINT* origin, int* width, int* height) {
+    RECT bounds{}; *origin = {};
+    if (!GetClientRect(child, &bounds) || !ClientToScreen(child, origin)) return 0;
+    *width = bounds.right; *height = bounds.bottom;
+    return 1;
+}
+API HWND window_open(int width, int height, POINT* client_origin) {
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (!register_class()) return nullptr;
     const DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT r{0, 0, width, height}, work{};
     if (!AdjustWindowRectExForDpi(&r, style, FALSE, WS_EX_TOPMOST, GetDpiForSystem()) ||
         !SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) return nullptr;
     int w = r.right-r.left, h = r.bottom-r.top;
-    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"PlotSharp - windowed frame latency trial", style,
-        (work.left+work.right-w)/2, (work.top+work.bottom-h)/2, w, h, nullptr, nullptr, wc.hInstance, nullptr);
+    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST, L"PlotSharpWaitableTrial", L"PlotSharp - windowed frame latency trial", style,
+        (work.left+work.right-w)/2, (work.top+work.bottom-h)/2, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (hwnd) {
         ShowWindow(hwnd, SW_SHOWNORMAL);
         *client_origin = {}; ClientToScreen(hwnd, client_origin);
@@ -33,6 +61,13 @@ API HWND window_open(int width, int height, POINT* client_origin) {
         }
     }
     return hwnd;
+}
+API void window_set_pointer(HWND hwnd, PointerSink sink) {
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(sink));
+}
+API int window_sweep(HWND hwnd, int x, int y) {
+    DWORD_PTR result = 0;
+    return SendMessageTimeoutW(hwnd, trial_move, 0, MAKELPARAM(x, y), SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &result) && result == 1;
 }
 API void pump_messages() {
     MSG message{};

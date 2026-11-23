@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'DesktopDisplay'))
 from analyze import first_visible_sample, p95, report
+from cursor_stats import cursor_stats
 
 
 def match_present(starts, frames, timestamp):
@@ -103,6 +104,15 @@ def verify(directory):
                     reads.setdefault(batch, int(row['qpc']))
         extras.update(pairedDesktopReads=len(reads), displayToFirstReadP95Ms=p95([
             (stamp - display_by_id[batch]) * 1000 / freq for batch, stamp in reads.items()]))
+    cursor_path = directory / 'cursor.json'
+    if cursor_path.is_file() or data.get('pointerMode', 'off') != 'off':
+        cursor = json.loads(cursor_path.read_text())
+        if cursor['scenario'] != data.get('pointerMode', cursor['scenario']):
+            raise ValueError('Pointer mode does not match the recorded workload')
+        extras.update(cursor_stats(data, frames, displayed, cursor))
+        if extras['pointerMode'] == 'sweep' and extras['pointerDisplayedGapP95Ms'] > 3 * 1000 / data['hz']:
+            result['failures'].append('Displayed cursor P95 gap exceeds three refresh periods')
+            result['passed'] = False
     return dict(order=order, transport=data.get('transport', 'bitmap'), maxLatency=data.get('maxLatency', 1), interval=data.get('interval', 1),
                 acceptedPerChannel=data['acceptedPerChannel'], retainedPerChannel=data['retainedPerChannel'],
                 waitP95Ms=p95([(r['slot']-r['waitBegin'])*1000/freq for r in active]),

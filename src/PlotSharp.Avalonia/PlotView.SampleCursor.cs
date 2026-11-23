@@ -59,11 +59,48 @@ public sealed partial class PlotView
         if (e.Pointer.Type != PointerType.Touch) _cursorOverlay?.Leave(e.Pointer);
     }
 
+    private static readonly Pen LightLine = new(Brushes.DimGray, 1, DashStyle.Dash);
+    private static readonly Pen DarkLine = new(Brushes.Silver, 1, DashStyle.Dash);
+    private readonly Dictionary<UniformChannelSource, XyHit> _groupHits = [];
+
+    internal void UpdateSampleCursor(Point? position)
+    {
+        if (position is not { } pos || !TryGetDataPosition(pos, out var x, out _))
+        {
+            SetAndRaise(SampleCursorProperty, ref _sampleCursor, null);
+            return;
+        }
+        // 离屏场景也使用各通道真实数据源，同一组在同一读锁下取样。
+        if (_collection == null) BindUniformSources(Series);
+        foreach (var group in _uniformGroups)
+        {
+            lock (group.Key.ReadGate)
+                foreach (var source in group) _groupHits[source] = source.LookupLocked(x);
+        }
+        var readings = ImmutableArray.CreateBuilder<SeriesCursorReading>(Series.Count);
+        foreach (var series in Series)
+        {
+            if (!series.IsVisible || series.Source is not { } source) continue;
+            var hit = source is UniformChannelSource uniform ? _groupHits[uniform] : source.Lookup(x);
+            readings.Add(new(series, hit.Sample, hit.IsGap));
+        }
+        _groupHits.Clear();
+        var snapshot = readings.Count == 0 ? null : new SampleCursorReadout(x, readings.DrainToImmutable());
+        SetAndRaise(SampleCursorProperty, ref _sampleCursor, snapshot);
+    }
+
+    internal void DrawSampleCursor(DrawingContext context)
+    {
+        if (SampleCursor is not { } cursor) return;
+        var range = ViewRange.X;
+        if (cursor.X < range.Min || cursor.X > range.Max) return;
+        var area = Area;
+        double x = area.X + (cursor.X - range.Min) / range.Span * area.Width;
+        context.DrawLine(ActualThemeVariant == ThemeVariant.Dark ? DarkLine : LightLine, new(x, area.Y), new(x, area.Bottom));
+    }
+
     private sealed class SampleCursorOverlay(PlotView owner) : Control
     {
-        private static readonly Pen LightLine = new(Brushes.DimGray, 1, DashStyle.Dash);
-        private static readonly Pen DarkLine = new(Brushes.Silver, 1, DashStyle.Dash);
-        private readonly Dictionary<UniformChannelSource, XyHit> _groupHits = [];
         private IPointer? _activePointer;
         private Point? _pointer;
         private bool _queued;
@@ -104,34 +141,14 @@ public sealed partial class PlotView
             _queued = false;
             // 卸载或关闭后，旧窗口队列里最后一个回调不能再发布读数。
             if (owner._cursorOverlay != this || _pointer is not { } pos) return;
-            if (!owner.TryGetDataPosition(pos, out var x, out _)) { Clear(); return; }
-            foreach (var group in owner._uniformGroups)
-            {
-                lock (group.Key.ReadGate)
-                    foreach (var source in group) _groupHits[source] = source.LookupLocked(x);
-            }
-            var readings = ImmutableArray.CreateBuilder<SeriesCursorReading>(owner.Series.Count);
-            foreach (var series in owner.Series)
-            {
-                if (!series.IsVisible || series.Source is not { } source) continue;
-                var hit = source is UniformChannelSource uniform ? _groupHits[uniform] : source.Lookup(x);
-                readings.Add(new(series, hit.Sample, hit.IsGap));
-            }
-            _groupHits.Clear();
-            var snapshot = readings.Count == 0 ? null : new SampleCursorReadout(x, readings.DrainToImmutable());
-            owner.SetAndRaise(SampleCursorProperty, ref owner._sampleCursor, snapshot);
+            owner.UpdateSampleCursor(pos);
             InvalidateVisual();
         }
 
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            if (owner.SampleCursor is not { } cursor) return;
-            var range = owner.ViewRange.X;
-            if (cursor.X < range.Min || cursor.X > range.Max) return;
-            var area = owner.Area;
-            double x = area.X + (cursor.X - range.Min) / range.Span * area.Width;
-            context.DrawLine(owner.ActualThemeVariant == ThemeVariant.Dark ? DarkLine : LightLine, new(x, area.Y), new(x, area.Bottom));
+            owner.DrawSampleCursor(context);
         }
     }
 }

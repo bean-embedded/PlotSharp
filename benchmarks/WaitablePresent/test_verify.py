@@ -1,6 +1,6 @@
 import unittest
 
-from verify import column_stats, first_visible_sample, match_present
+from verify import cursor_stats, column_stats, first_visible_sample, match_present
 
 
 class PresentationCorrelationTests(unittest.TestCase):
@@ -24,3 +24,11 @@ class PresentationCorrelationTests(unittest.TestCase):
         frames[-1]['copied'] = 1
         with self.assertRaises(ValueError):
             column_stats(data, frames)
+
+    def test_cursor_cannot_be_carried_over_from_an_older_viewport(self):
+        data = dict(hz=1, rate=10, capacity=100, width=100, height=80, channels=4)
+        cursor = dict(scenario='mouse', inputs=[dict(seq=1, received=12, x=118, y=50)],
+                      readings=[dict(batch=1, seq=1, sampled=20, x=3, sampleX=3, values=[0, 1, 2, 3])])
+        frames = [dict(id=1, snapshot=15, drawn=25)]
+        with self.assertRaisesRegex(ValueError, 'viewport'):
+            cursor_stats(data, frames, [], cursor)

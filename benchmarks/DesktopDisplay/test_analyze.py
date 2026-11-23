@@ -18,6 +18,16 @@ class DesktopAnalysisTests(unittest.TestCase):
         self.assertEqual(result['readyToIdenticalP95Ms'], 3)
         self.assertEqual(result['readyToCoveredP95Ms'], 9003)
 
+    def test_duplication_uses_read_completion_and_validates_source_clock(self):
+        rows = [dict(qpc=5, id=0, desktopQpc=2, accumulated=1),
+                dict(qpc=14040, id=14, desktopQpc=14002, accumulated=2)]
+        result = analyze(self.data, rows, 'dxgi-duplication')
+        self.assertTrue(result['duplicationCalibrated'])
+        self.assertEqual(result['readyToIdenticalP95Ms'], 40)
+        for change in (dict(desktopQpc=14041), dict(desktopQpc=13999), dict(accumulated=0)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                analyze(self.data, [rows[0], rows[1] | change], 'dxgi-duplication')
+
     def test_impossible_or_reversed_batches_are_rejected(self):
         for rows in ([dict(qpc=1999, id=2)], [dict(qpc=3001, id=3), dict(qpc=3100, id=2)]):
             with self.assertRaises(ValueError):

@@ -110,3 +110,37 @@ def _temporary_rate(requested):
     finally:
         if user32.ChangeDisplaySettingsW(previous, 0) != 0 or settings(query(-1)) != original:
             raise RuntimeError(f'Could not restore {original[-1]} Hz')
+
+
+@contextmanager
+def test_gpu_preference(paths, enabled):
+    """Give just the dedicated test executables a temporary low-power GPU preference."""
+    if not enabled:
+        yield
+        return
+    import winreg
+    from contextlib import ExitStack
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\DirectX\UserGpuPreferences',
+                            0, winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key, ExitStack() as undo:
+        for name in dict.fromkeys(str(p.resolve()) for p in paths):
+            try:
+                previous, kind = winreg.QueryValueEx(key, name)
+            except FileNotFoundError:
+                previous, kind = None, winreg.REG_SZ
+            if kind != winreg.REG_SZ:
+                raise ValueError('Unexpected GPU preference type')
+            entries = [v for v in (previous or '').split(';') if v and not v.lower().startswith('gpupreference=')]
+            value = ';'.join([*entries, 'GpuPreference=1', ''])
+            def restore(name=name, value=value, previous=previous):
+                try:
+                    current, _ = winreg.QueryValueEx(key, name)
+                except FileNotFoundError:
+                    return
+                if current == value:
+                    if previous is None:
+                        winreg.DeleteValue(key, name)
+                    else:
+                        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, previous)
+            winreg.SetValueEx(key, name, 0, kind, value)
+            undo.callback(restore)
+        yield
