@@ -17,6 +17,9 @@ public sealed partial class PlotView
     private static readonly IBrush[] DarkPalette = [Brushes.Turquoise, Brushes.Gold, Brushes.Plum, Brushes.LightSkyBlue];
     private static readonly IBrush[] LightPalette = [Brushes.Teal, Brushes.DarkOrange, Brushes.DarkMagenta, Brushes.RoyalBlue];
 
+    // 桌面验收宿主可替换曲线层。坐标轴、实时调度与指针读数仍经过完整控件。
+    internal Action<DrawingContext, Rect>? TrialSeriesLayer { get; set; }
+
     /// <inheritdoc/>
     public override void Render(DrawingContext context)
     {
@@ -30,10 +33,17 @@ public sealed partial class PlotView
         Rect area = Area;
         if (area.Width < 20 || area.Height < 20) return;
         DrawAxes(context, area, text, grid);
+        using var clip = context.PushClip(area);
+        if (TrialSeriesLayer is { } layer) layer(context, area);
+        else DrawSeries(context, area, dark);
+        if (begin != 0) RecordTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
+    }
+
+    private void DrawSeries(DrawingContext context, Rect area, bool dark)
+    {
         var palette = dark ? DarkPalette : LightPalette;
         int columns = Math.Max(1, (int)Math.Ceiling(area.Width * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1)));
         ProjectUniformGroups(ViewRange.X, columns);
-        using var clip = context.PushClip(area);
         for (int i = 0; i < Series.Count; i++)
         {
             var line = Series[i];
@@ -51,7 +61,6 @@ public sealed partial class PlotView
             else
                 DrawTrace(context, area, pen, points);
         }
-        if (begin != 0) RecordTime.Record(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
     }
 
     private void DrawAxes(DrawingContext context, Rect area, IBrush ink, Pen grid)

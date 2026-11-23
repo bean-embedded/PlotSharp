@@ -22,7 +22,7 @@ def first_visible_sample(data, batch):
     """Earliest plotted sample, relative to the end of the prefill."""
     end = batch * data['rate'] // data['hz']
     capacity = data.get('capacity', 10 * data['rate'])
-    if data.get('transport') in ('columns-full', 'columns-scroll'):
+    if data.get('transport') in ('columns-full', 'columns-scroll', 'plot-columns-full'):
         # 固定时间格只显示最后 width 列，可能比原始环形缓冲少不到一列。
         width = data['width']
         left = (end + capacity - 1) * width // capacity + 1 - width

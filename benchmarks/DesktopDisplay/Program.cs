@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Themes.Fluent;
 using PlotSharp.Avalonia;
 using PlotSharp.Core;
@@ -35,13 +36,17 @@ public sealed class DisplayApp : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var args = desktop.Args!;
-            var plot = new PlotView { ShowGrid = false, IsHitTestVisible = false };
+            string scenario = Environment.GetEnvironmentVariable("PLOTSHARP_PLOT_TRIAL") ?? "standard";
+            if (scenario is not ("standard" or "idle" or "sweep") || (scenario != "standard" && args.Length == 3))
+                throw new ArgumentException("Expected standard, or a windowed idle/sweep cache trial");
+            bool cached = scenario != "standard";
+            var plot = new PlotView { ShowGrid = cached, IsHitTestVisible = cached, IsSampleCursorEnabled = cached };
             var window = new Window { Title = "PlotSharp · 桌面呈现验收", Content = plot, CanResize = false, Topmost = true,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen, Width = 1000, Height = 700 };
             bool fullscreenHost = args.Length == 3;
             window.Opened += async (_, _) =>
             {
-                try { await Measure(window, plot, int.Parse(args[0]), args[1], fullscreenHost); desktop.Shutdown(); }
+                try { await Measure(window, plot, int.Parse(args[0]), args[1], fullscreenHost, scenario); desktop.Shutdown(); }
                 catch (Exception ex) { Console.Error.WriteLine(ex); desktop.Shutdown(1); }
             };
             desktop.MainWindow = window;
@@ -49,7 +54,7 @@ public sealed class DisplayApp : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static async Task Measure(Window window, PlotView plot, int seconds, string directory, bool fullscreenHost)
+    private static async Task Measure(Window window, PlotView plot, int seconds, string directory, bool fullscreenHost, string scenario)
     {
         const int channels = 4, rate = 1_000_000, capacity = 10 * rate, hz = 60;
         const bool envelope = true;
@@ -71,6 +76,15 @@ public sealed class DisplayApp : Application
                 i += count;
             }
         });
+        bool cached = scenario != "standard";
+        using var layer = cached ? new CachedPlotLayer(plot, group, scale) : null;
+        if (layer != null)
+        {
+            plot.XAxis.Title = "Time (s)";
+            plot.YAxis.Title = "Amplitude (V)";
+            RenderOptions.SetBitmapInterpolationMode(plot, BitmapInterpolationMode.None);
+            plot.TrialSeriesLayer = layer.Draw;
+        }
         var brushes = new (IBrush First, IBrush Second)[4096];
         for (int n = 0; n < brushes.Length; n++)
         {
@@ -79,9 +93,9 @@ public sealed class DisplayApp : Application
                 new SolidColorBrush(Color.FromRgb((byte)(255-r), (byte)(255-g), (byte)(255-b))).ToImmutable());
         }
         void Mark(int id) { plot.Series[0].Stroke = brushes[id].First; plot.Series[1].Stroke = brushes[id].Second; }
-        Mark(0);
+        if (!cached) Mark(0);
         // 两路曲线本身携带互补色批号。颜色和横轴右端在一次 UI 调用内更新，由同一次 PlotView.Render 记录。
-        plot.ViewRangeChanged += (_, e) =>
+        if (!cached) plot.ViewRangeChanged += (_, e) =>
         {
             long index = (long)Math.Round(e.Current.X.Max * rate);
             int id = (int)Math.Round((index + 1 - capacity) * (double)hz / rate);
@@ -91,8 +105,9 @@ public sealed class DisplayApp : Application
         await Task.Delay(300);
         int width = (int)Math.Round((plot.Bounds.Width - 90) * scale), height = (int)Math.Round((plot.Bounds.Height - 78) * scale);
         if (width != 1920 || height != 1080) throw new InvalidOperationException($"Observed plot {width} x {height}");
-        PixelPoint ProbePixel(double y) => plot.PointToScreen(new(68 + (plot.Bounds.Width-90)*.5, 26 + (5-y)/7*(plot.Bounds.Height-78)));
+        PixelPoint ProbePixel(double y) => plot.PointToScreen(new(68 + (plot.Bounds.Width - 90) * (cached ? 1 : .5) - (cached ? 2 / scale : 0), 26 + (5-y)/7*(plot.Bounds.Height-78)));
         var firstPixel = ProbePixel(0); var secondPixel = ProbePixel(1);
+        var pointer = cached ? new PlotPointerTrial(window, plot) : null;
         Directory.CreateDirectory(directory);
         void Save(string name, object value)
         {
@@ -133,24 +148,45 @@ public sealed class DisplayApp : Application
         meter.Start();
         int warmup = hz * 2, frames = seconds * hz;
         long[] ready = new long[1 + warmup + frames];
-        await Task.Run(() =>
+        using var stopSweep = new CancellationTokenSource();
+        var sweep = scenario == "sweep" ? Task.Run(() => pointer!.Sweep(stopSweep.Token)) : Task.FromResult(0);
+        try
         {
-            long epoch = Stopwatch.GetTimestamp();
-            for (int n = 1; n < ready.Length; n++)
+            await Task.Run(() =>
             {
-                long due = epoch + n * Stopwatch.Frequency / hz;
-                while (Stopwatch.GetTimestamp() < due)
+                long epoch = Stopwatch.GetTimestamp();
+                for (int n = 1; n < ready.Length; n++)
                 {
-                    if (Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),due).TotalMilliseconds > 2) Thread.Sleep(1);
-                    else Thread.SpinWait(48);
+                    long due = epoch + n * Stopwatch.Frequency / hz;
+                    while (Stopwatch.GetTimestamp() < due)
+                    {
+                        if (Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),due).TotalMilliseconds > 2) Thread.Sleep(1);
+                        else Thread.SpinWait(48);
+                    }
+                    int count = (int)(n * (long)rate / hz - (n - 1L) * rate / hz);
+                    ready[n] = Stopwatch.GetTimestamp();
+                    group.AppendInterleaved(block.AsSpan(0, count * channels));
                 }
-                int count = (int)(n * (long)rate / hz - (n - 1L) * rate / hz);
-                ready[n] = Stopwatch.GetTimestamp();
-                group.AppendInterleaved(block.AsSpan(0, count * channels));
-            }
-        });
+            });
+        }
+        finally { stopSweep.Cancel(); }
+        int sent = await sweep;
         await Task.Delay(350);
-        Save("batches.json", new { warmup, frames, width, height, rate, hz, channels, capacity, envelope, fullscreenHost, frequency = Stopwatch.Frequency, ready,
+        if (layer != null && pointer != null)
+        {
+            long first = ready[warmup + 1], last = ready[^1];
+            var moves = pointer.Moves.Where(m => m.Time >= first && m.Time <= last).ToArray();
+            var reads = pointer.Readouts.Where(t => t >= first && t <= last).ToArray();
+            if (layer.LastBatch != frames + warmup || group.Available.Count != capacity ||
+                group.Available.End != capacity + (long)(frames + warmup) * rate / hz ||
+                (scenario == "sweep" ? reads.Length == 0 || moves.Length < seconds || moves.Max(m => m.X) - moves.Min(m => m.X) < width / scale / 2 : moves.Length != 0))
+                throw new InvalidOperationException($"Incomplete {scenario} load: batch={layer.LastBatch}, moves={moves.Length}, readouts={reads.Length}");
+            Save("interaction.json", new { scenario, sent, moveQpc = moves.Select(m => m.Time), readQpc = reads,
+                layer.Frames, views = layer.Views.Select(v => new { id = v.Batch, qpc = v.Qpc }), layer.ColumnsRebuilt, layer.LastBatch, acceptedPerChannel = group.Available.End,
+                retainedPerChannel = group.Available.Count, plot.ShowGrid, plot.IsSampleCursorEnabled, hostMarkers = 2 });
+            plot.TrialSeriesLayer = null;
+        }
+        Save("batches.json", new { warmup, frames, width, height, rate, hz, channels, capacity, envelope, fullscreenHost, transport = cached ? "plot-columns-full" : "standard", frequency = Stopwatch.Frequency, ready,
             render = timings.Select(t => new { qpc = t.Qpc, ms = t.Ms }).ToArray() });
     }
 }
