@@ -22,6 +22,8 @@ dotnet run --project samples/PlotSharp.SerialMonitor -c Release -- --history
 dotnet run --project samples/PlotSharp.SerialMonitor -c Release
 ```
 
+需要全屏监看时，用 `dotnet run --project samples/PlotSharp.SerialMonitor -c Release -- --fullscreen` 启动。按 **Esc** 返回窗口，按 **F11** 切换全屏，可与 `--history` 同用。Windows 宿主在此模式下优先使用低延迟 DXGI 交换链。开发机的 60 Hz 对照中，全屏宿主的两轮漏刷新率分别为 0.39% 和 0.25%，对应 1920×1080 物理像素绘图区。[全屏与普通窗口对照](docs/benchmarks/refresh-slot-investigation.md)
+
 打开窗口即连接内置模拟设备。三路信号分别按 100、50、25 Hz 生成 ASCII 行（通道号、相对秒、电压），经过分块和解帧后显示在同一坐标系上。后台任务每 100 ms 向三路有界缓冲批写数据，每路最多保留 600 点。底部显示 RX 字节数、有效帧数、历史覆盖点数和最后一帧。
 
 打开「实时副图」，主图跟随最近六秒，副图跟随最近两秒。点主图的「暂停跟随」固定其视口，副图和采集继续运行；旧点随缓冲覆盖后移出历史。要保留当前窗口，点「截取窗口」，快照支持缩放、回看及导出全部通道的原始 CSV。重连会新建一次会话，已打开的快照仍可使用。

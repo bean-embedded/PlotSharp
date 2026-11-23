@@ -13,6 +13,31 @@ namespace PlotSharp.Tests;
 
 public sealed class SerialMonitorTests
 {
+    [AvaloniaFact]
+    public void FullscreenMonitoringRestoresTheWindowStateAndRespondsOnceOnKeyRelease()
+    {
+        var window = new Window { Content = new Button { Content = "Focus" } };
+        MonitorApp.EnableFullscreen(window);
+        try
+        {
+            window.Show();
+            ((Button)window.Content!).Focus();
+            Assert.Equal(WindowState.FullScreen, window.WindowState);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Equal(WindowState.Normal, window.WindowState);
+            window.WindowState = WindowState.Maximized;
+            window.KeyPressQwerty(PhysicalKey.F11, RawInputModifiers.None);
+            Assert.Equal(WindowState.Maximized, window.WindowState);
+            window.KeyReleaseQwerty(PhysicalKey.F11, RawInputModifiers.None);
+            Assert.Equal(WindowState.FullScreen, window.WindowState);
+            window.KeyPressQwerty(PhysicalKey.F11, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.F11, RawInputModifiers.None);
+            Assert.Equal(WindowState.Maximized, window.WindowState);
+        }
+        finally { window.Close(); }
+    }
+
     [Fact]
     public void DecoderKeepsPartialLinesAndRecoversAtNextNewline()
     {
