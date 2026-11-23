@@ -21,6 +21,8 @@ jobs:
         run: python -B -m unittest discover -s benchmarks/Present
       - name: Check desktop batch correlation with synthetic timestamps
         run: python -B -m unittest discover -s benchmarks/DesktopDisplay
+      - name: Check swap-chain batch correlation boundaries
+        run: python -B -m unittest discover -s benchmarks/WaitablePresent
       - name: Check eight-hour acquisition accounting with synthetic records
         run: python -B -m unittest discover -s benchmarks/Soak
       - name: Check the three replay images (no timing threshold on hosted runners)
